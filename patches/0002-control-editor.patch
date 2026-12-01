@@ -4,10 +4,10 @@ Date: Sun, 1 Nov 2026 12:00:00 -0600
 Subject: [PATCH] Control editor from the gear menu: split A B X Y, key labels, stick styles, button opacity
 ---
 diff --git a/dm/games/settings.tsv b/dm/games/settings.tsv
-index 16fd711b..787c8b21 100644
+index 649b99d4..7932196b 100644
 --- a/dm/games/settings.tsv
 +++ b/dm/games/settings.tsv
-@@ -30,6 +30,7 @@ DM_PICTURE_FIT	choice	fit=Fit,blur=Fit with blurred bars?platform:ios,image=Fit
+@@ -32,6 +32,7 @@ DM_PICTURE_FIT	choice	fit=Fit,blur=Fit with blurred bars?platform:ios,image=Fit
  DM_ROTATION	choice	auto=Automatic,landscape=Landscape,portrait=Portrait	auto	platform:ios	Game	Rotation
  DM_SHOW_FPS	toggle	-	build:DM_SHOW_FPS	platform:ios	Game	Frame-rate counter
  DM_TOUCH_HAPTICS	toggle	-	1	platform:ios	Controls	Touch feedback
@@ -811,10 +811,10 @@ index b85cf40b..aa5ccfb4 100644
      CGRect bounds = CGRectMake(0, 0, 390, 844);
      UIView *pad = [self padForLayout:[self separatedLayout:bounds] bounds:bounds];
 diff --git a/dm/tools/tests/test_launcher_settings.py b/dm/tools/tests/test_launcher_settings.py
-index fea41df7..3afdbd26 100644
+index ecc981a4..b90b678a 100644
 --- a/dm/tools/tests/test_launcher_settings.py
 +++ b/dm/tools/tests/test_launcher_settings.py
-@@ -132,7 +132,7 @@ class LauncherSettingsTests(unittest.TestCase):
+@@ -183,7 +183,7 @@ class LauncherSettingsTests(unittest.TestCase):
      def test_iphone_switches_only_on_the_iphone(self):   # the frame-rate counter and touch feedback are the iOS front end's (front_ios.m, DmGamepad.m)
          ios, mac = build(BOTW, 'nvn'), build(BOTW, 'nvn', 'mac')
          self.assertEqual(build(BOTW, 'nvn', 'ios').keys(), ios.keys())   # ios when unset
@@ -824,13 +824,13 @@ index fea41df7..3afdbd26 100644
          self.assertEqual(set(mac) - set(ios), {'DM_FULLSCREEN', 'DM_NVN_ANISO'})   # Mac-only Display mode and NVN texture filtering
          self.assertNotIn('DM_NVN_ANISO', build('0100535012974000', 'vulkan', 'mac'))
 diff --git a/docs/env_switches.tsv b/docs/env_switches.tsv
-index a0d75245..3a690108 100644
+index 9e1da5df..8c022036 100644
 --- a/docs/env_switches.tsv
 +++ b/docs/env_switches.tsv
-@@ -326,6 +326,7 @@ DM_OODLE_MODULES	path	The rewritten modules the Mac host's Oodle tool mode loads
- DM_OODLE_SERVE	switch	`=1`: the host answers decode requests on stdin / stdout with the game's own Oodle (or LZ5) decoder from the guest main thread before the SDK starts, until stdin ends
+@@ -334,6 +334,7 @@ DM_OODLE_SERVE	switch	`=1`: the host answers decode requests on stdin / stdout w
  DM_OPEN_USERS	switch	Hexadecimal bitmask of open local users emitted by `oe::ExecuteProgram` from `account::PushOpenUsers` for the next program; `account::PopOpenUsers` consumes it once and opens fresh sessions; relaunch, unpushed hops and missing-program fallback drop it
  DM_OPMODE	player	The operation mode the game sees: `0` handheld, `1` console (default: the profile's `op_mode`, console unless set); read once at startup
+ DM_PAD_BACKGROUND	switch	`1` keeps Mac controllers active when the game window loses key focus (`GCController.shouldMonitorBackgroundEvents = YES`, all controller backends stay routed while keyboard and mouse still release; minimizing or opening an in-app modal dialog still releases controllers); off by default; combine with `DM_FOCUS_KEEP=1` for games that pause out of focus
 +DM_PAD_EDIT	player	`1` opens the on-screen control editor once when the game starts (iOS); launcher setting, **Edit controls at start**
  DM_PAD_IDENTICAL	switch	`0` stops reading identical pads here when GameController lists fewer of their model than IOKit has, such as two Pro Controllers over USB (each a player of its own: a Pro Controller from its report 0x30, another model from its HID elements; `pad_hid_mac.h`, `pad_pro.h`); `DM_HID_PADS=0` stops it too; Mac only
  DM_PAD_MERGE	switch	`=1` merges every controller into player 1, as before, instead of giving each controller a player of its own (Mac and iOS)
@@ -849,10 +849,10 @@ index 67e5ecb8..8ac1cfb4 100644
  In 3D, the right stick (the camera in most games) is not drawn: swipe on the right third of the screen, starting anywhere off the buttons. In Super Mario Galaxy and Super Mario Galaxy 2, other touches outside the controls move the pointer; in Captain Toad: Treasure Tracker they touch the game's screen (touch blocks, stun enemies), and in Big Brain Academy: Brain vs. Brain too (its menus and activities).
  
 diff --git a/docs/settings.md b/docs/settings.md
-index ad5c299e..6867bc12 100644
+index bad905c9..66a62308 100644
 --- a/docs/settings.md
 +++ b/docs/settings.md
-@@ -281,7 +281,7 @@ Each time the game starts, with or without cloud saves, the save it starts from
+@@ -291,7 +291,7 @@ Each time the game starts, with or without cloud saves, the save it starts from
  
  ## In-game menu
  

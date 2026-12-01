@@ -4,10 +4,10 @@ Date: Sat, 31 Oct 2026 12:00:00 -0600
 Subject: [PATCH] Picture setting: stretch, blurred or still-image bars around the picture
 ---
 diff --git a/dm/games/settings.tsv b/dm/games/settings.tsv
-index 137e1217..16fd711b 100644
+index ba07cdca..649b99d4 100644
 --- a/dm/games/settings.tsv
 +++ b/dm/games/settings.tsv
-@@ -26,7 +26,7 @@ DM_HDR	choice	0=Off,1=BT.2446,2=Game's HDR?vi-hdr	0	always	Game	HDR	Brighter pic
+@@ -28,7 +28,7 @@ DM_HDR	choice	0=Off,1=BT.2446,2=Game's HDR?vi-hdr	0	always	Game	HDR	Brighter pic
  DM_NVN_ANISO	choice	0=Game default,2=2x,4=4x,8=8x,16=16x	0	platform:mac&gfxapi:nvn	Game	Texture filtering	Sharper ground and walls seen at an angle. 16x costs little on a Mac.
  DM_LANG	choice	languages	build:DM_LANG	languages>1	Game	Game language		level=basic
  DM_FULLSCREEN	choice	0=Window,1=Fullscreen	0	platform:mac	Game	Display mode		level=basic
@@ -17,7 +17,7 @@ index 137e1217..16fd711b 100644
  DM_SHOW_FPS	toggle	-	build:DM_SHOW_FPS	platform:ios	Game	Frame-rate counter
  DM_TOUCH_HAPTICS	toggle	-	1	platform:ios	Controls	Touch feedback
 diff --git a/dm/gfx/msl/present.metal b/dm/gfx/msl/present.metal
-index f1ff0bd3..9f321c3c 100644
+index 2adef021..f1e67a8d 100644
 --- a/dm/gfx/msl/present.metal
 +++ b/dm/gfx/msl/present.metal
 @@ -128,3 +128,8 @@ fragment float4 fs_pq_linear(V in [[stage_in]], texture2d<float> t [[texture(0)]
@@ -30,10 +30,10 @@ index f1ff0bd3..9f321c3c 100644
 +fragment float4 fs_blurv(V in [[stage_in]], texture2d<float> t [[texture(0)]], sampler s [[sampler(0)]]) { return blur9(t, s, in.uv, float2(0, 2.0 / t.get_height())); }
 +fragment float4 fs_dim(V in [[stage_in]], texture2d<float> t [[texture(0)]], sampler s [[sampler(0)]]) { return float4(t.sample(s, in.uv).rgb * 0.5, 1); }
 diff --git a/dm/gfx/nvn/nvn_mtl.m b/dm/gfx/nvn/nvn_mtl.m
-index 71a7f75b..feeebc76 100644
+index 866b1a09..86e1201e 100644
 --- a/dm/gfx/nvn/nvn_mtl.m
 +++ b/dm/gfx/nvn/nvn_mtl.m
-@@ -1305,7 +1305,7 @@ static void mtl_init_once(void) {
+@@ -1337,7 +1337,7 @@ static void mtl_init_once(void) {
      g_present_args = [g_dev newArgumentTableWithDescriptor:pad error:&ate];
      if (!g_present_args) MDIE("failed to create the present argument table: %s", ate.localizedDescription.UTF8String);
      for (int i = 0; i < 3; i++) {
@@ -42,7 +42,7 @@ index 71a7f75b..feeebc76 100644
          if (!g_present_uv[i]) MDIE("failed to create present UV buffer[%d]", i);
          res_add(g_present_uv[i]);
      }
-@@ -25227,7 +25227,10 @@ static void hdr_layer_update(MTLPixelFormat src) {
+@@ -26495,7 +26495,10 @@ static void hdr_layer_update(MTLPixelFormat src) {
  // The rectangle of the canvas (dw x dh) the picture (pw x ph) is drawn into: the picture's aspect ratio kept and centred, black bars in the rest (no stretching when the screen's ratio
  // differs from the game's, e.g. iPhone about 19.5:9 against the game's 16:9); when the ratios differ by under 1 % (the remainder from a game width that is a multiple of 8 in the
  // full-screen setup, e.g. 1952x900 against 2868x1320 differs by 0.17 %) the whole canvas, leaving no border of a few pixels
@@ -53,7 +53,7 @@ index 71a7f75b..feeebc76 100644
      double s = fmin(dw / pw, dh / ph), w = round(pw * s), h = round(ph * s);   // the size first: pw * s can land a hair over the canvas (1600 * 1710 / 1600 = 1710.0000000000002) and floor of half the negative rest put the picture at x = -1, its first column off the left edge
      MTLViewport vp = {floor((dw - w) / 2), floor((dh - h) / 2), w, h, 0, 1};
      if (fabs((dw / dh) / (pw / ph) - 1) < 0.01) vp = (MTLViewport){0, 0, dw, dh, 0, 1};
-@@ -25691,6 +25694,104 @@ static int up_mfx_encode(NvShader *cs) {
+@@ -26959,6 +26962,104 @@ static int up_mfx_encode(NvShader *cs) {
                              (unsigned long)out.height, (unsigned long)out.pixelFormat, sout ? "straight" : "drawn back", srgb ? ", decoded from sRGB" : root ? ", squared from its square roots" : same ? ", same encoding" : "");
      return 1;
  }
@@ -158,15 +158,15 @@ index 71a7f75b..feeebc76 100644
  // The present pass: src's valid rectangle drawn into dst (the drawable, or a screenshot's texture) as present_encode draws it, through MetalFX first where fx_encode takes it
  // (fx: the scaler state to use, nil = bilinear). uvb: the pass's crop constants (one buffer per present allocator, written by the CPU)
  static int present_encode_m4(id<MTL4CommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> dst, const int crop[4], id<MTLBuffer> uvb, fx_state *fx) {
-@@ -25701,6 +25802,7 @@ static int present_encode_m4(id<MTL4CommandBuffer> cb, id<MTLTexture> src, id<MT
+@@ -26969,6 +27070,7 @@ static int present_encode_m4(id<MTL4CommandBuffer> cb, id<MTLTexture> src, id<MT
      MTLViewport vp = present_fit(src, crop, r, dw, dh);
      int full = vp.originX == 0 && vp.originY == 0 && vp.width == dw && vp.height == dh;
-     int flipped = atomic_load_explicit(&g_origin_ll, memory_order_relaxed), wrote = 0;
+     int flipped = t_present_origin_ll, wrote = 0;
 +    if (r[2] && r[3]) atomic_store_explicit(&g_present_aspect, (double)r[2] / (double)r[3], memory_order_relaxed);
      static int direct_ok = -1; if (direct_ok < 0) { const char *e = getenv("DM_FX_DIRECT"); direct_ok = !(e && !strcmp(e, "0")); }
      // The picture fills dst unflipped: MetalFX may write dst itself, as the pass would only copy its output 1:1 (fx_encode). Not on another route: MetalFX scales the window's
      // own (perceptual) values, which the route's pass then decodes, from a scaler output of half floats (an 8-bit one would band the PQ values)
-@@ -25712,9 +25814,18 @@ static int present_encode_m4(id<MTL4CommandBuffer> cb, id<MTLTexture> src, id<MT
+@@ -26980,9 +27082,18 @@ static int present_encode_m4(id<MTL4CommandBuffer> cb, id<MTLTexture> src, id<MT
               !direct_ok ? "DM_FX_DIRECT=0" : route != ROUTE_COPY ? "the HDR route converts it" : !full ? "the picture does not fill it" : flipped ? "the lower-left origin flips it" : "the scaler cannot write it",
               (unsigned long)dst.width, (unsigned long)dst.height, (unsigned long)dst.pixelFormat, (unsigned long)dst.usage, (unsigned long)up.width, (unsigned long)up.height); }
      if (up) { tex = up; r[0] = r[1] = 0; r[2] = up.width; r[3] = up.height; }   // the scaled picture, the viewport's size: drawn 1:1
@@ -186,7 +186,7 @@ index 71a7f75b..feeebc76 100644
      rp.colorAttachments[0].storeAction = MTLStoreActionStore;
      rp.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1);
      id<MTL4RenderCommandEncoder> en = [cb renderCommandEncoderWithDescriptor:rp];
-@@ -25723,8 +25834,14 @@ static int present_encode_m4(id<MTL4CommandBuffer> cb, id<MTLTexture> src, id<MT
+@@ -26991,8 +27102,14 @@ static int present_encode_m4(id<MTL4CommandBuffer> cb, id<MTLTexture> src, id<MT
      [en setArgumentTable:g_present_args atStages:MTLRenderStageFragment];
      [g_present_args setTexture:tex.gpuResourceID atIndex:0];
      [g_present_args setSamplerState:g_blit_samp.gpuResourceID atIndex:0];
@@ -4933,10 +4933,10 @@ literal 0
 HcmV?d00001
 
 diff --git a/dm/ios/Sources/front_ios.m b/dm/ios/Sources/front_ios.m
-index b1ce4600..66f6bdbb 100644
+index b9f366fd..16260214 100644
 --- a/dm/ios/Sources/front_ios.m
 +++ b/dm/ios/Sources/front_ios.m
-@@ -22,6 +22,10 @@
+@@ -25,6 +25,10 @@
  #import "DmGameMenu.h"
  #import "DmRotation.h"
  
@@ -4947,7 +4947,7 @@ index b1ce4600..66f6bdbb 100644
  void front_ios_boot(void);
  int front_ios_boot_ok(void);
  const char *front_ios_boot_message(void);   // main.m: why a build that keeps the game files off the IPA found none usable (NULL = the generic hint)
-@@ -99,10 +103,13 @@ @interface DmRootVC : UIViewController
+@@ -103,10 +107,13 @@ @interface DmRootVC : UIViewController
  #if __has_include(<UIKit/UIHingeInteraction.h>)
  - (void)hingeChanged:(UIHinge *)hinge API_AVAILABLE(ios(27.1));
  #endif
@@ -4961,7 +4961,7 @@ index b1ce4600..66f6bdbb 100644
  static CGFloat g_picture_aspect = DM_PICTURE_16_9;   // the presented picture's width / height (front_picture_shape); main thread
  static void launcher_done(void) { [g_root startGame]; }
  @implementation DmRootVC
-@@ -173,6 +180,7 @@ - (void)startGame {
+@@ -182,6 +189,7 @@ - (void)startGame {
      if (self.fill) LOG("front end: picture Fill (DM_PICTURE_FIT=fill), the 16:9 picture covers the screen in landscape and its edges are cropped");
      self.view.clipsToBounds = YES;   // with Fill the game view is larger than the screen
      self.view.window.traitOverrides.preferredContentSizeCategory = UIContentSizeCategorySmall;   // UIKit draws the in-game menu (GameMenu.swift) in this window: it keeps one compact text size over the game, whatever the system's text size
@@ -4969,7 +4969,7 @@ index b1ce4600..66f6bdbb 100644
      self.game = [[DmGameView alloc] initWithFrame:self.view.bounds];
      dm_prewarm_upload_schedule();
      [self.view addSubview:self.game];
-@@ -208,7 +216,8 @@ - (void)viewDidLayoutSubviews {
+@@ -217,7 +225,8 @@ - (void)viewDidLayoutSubviews {
      UIEdgeInsets gameInsets = dm_game_safe_insets(b, self.view.safeAreaInsets, duoPortrait);
      BOOL onTV = self.game.superview != self.view;   // the TV's view lays the picture out; the phone is all pad
      DmLayout layout = onTV ? dm_layout_pad_only(b) : dm_layout_picture(dm_layout(b, gameInsets, self.partiallyOpen, division, g_picture_aspect), b, self.fill, g_picture_aspect);
@@ -4979,7 +4979,7 @@ index b1ce4600..66f6bdbb 100644
      layout.topSafeOnly = duoPortrait;
      NSString *line = [NSString stringWithFormat:@"%@, hinge %ld%s, divisions %@, picture %@, controls %@", onTV ? @"pad only (picture on the TV)" : layout.separated ? @"split" : self.fill ? @"overlay, Fill" : @"overlay",
                        (long)self.hingeStatus, self.partiallyOpen ? " (half open)" : "", regionLog, NSStringFromCGRect(layout.game), NSStringFromCGRect(layout.controls)];
-@@ -313,13 +322,25 @@ void front_picture_shape(int w, int h) {   // front.h: the views take the presen
+@@ -322,13 +331,25 @@ void front_picture_shape(int w, int h) {   // front.h: the views take the presen
      });
  }
  
@@ -5007,7 +5007,7 @@ index b1ce4600..66f6bdbb 100644
      }
      if (!strcmp(env, "DM_OPMODE")) {
 diff --git a/dm/ios/tests/duo/Sources/DuoRuntimeStubs.m b/dm/ios/tests/duo/Sources/DuoRuntimeStubs.m
-index 9cd72f0d..d15961a6 100644
+index 54eb9f36..54c1ffe4 100644
 --- a/dm/ios/tests/duo/Sources/DuoRuntimeStubs.m
 +++ b/dm/ios/tests/duo/Sources/DuoRuntimeStubs.m
 @@ -103,6 +103,9 @@ void dm_motion_clear(int player) {
@@ -5021,10 +5021,10 @@ index 9cd72f0d..d15961a6 100644
  void dm_haptics_apple_set_sink(int player, void (*sink)(const dm_haptic_state *state)) { (void)player; (void)sink; }
  void dm_joy_set(int player, int side, uint64_t buttons, int32_t sx, int32_t sy) { (void)player; (void)side; (void)buttons; (void)sx; (void)sy; }
 diff --git a/docs/env_switches.tsv b/docs/env_switches.tsv
-index 70251cac..a0d75245 100644
+index 3670c8e9..9e1da5df 100644
 --- a/docs/env_switches.tsv
 +++ b/docs/env_switches.tsv
-@@ -331,7 +331,7 @@ DM_PAD_MERGE	switch	`=1` merges every controller into player 1, as before, inste
+@@ -339,7 +339,7 @@ DM_PAD_MERGE	switch	`=1` merges every controller into player 1, as before, inste
  DM_PAD_PRESS_TO_JOIN	player	`1`: a controller is no player until one of its buttons is pressed, then it is the lowest player free, whatever its port, link or model, identical pads included (`front_mac.m`, `DmGamepad.m`, `pad_slots.h`); not with `DM_PAD_MERGE`. Launcher setting
  DM_PATCH_FRONT	switch	`=<bytes>`: the size of the patch area right before the module base for a long text (`BIG_TEXT`); set only by the rewriter's own rerun with the size it needs
  DM_PHONE_MOTION	switch	On iOS, whether the phone's own device motion drives player 1's six-axis sensor: `auto` (default) while no controller supplies fresh motion, `1` phone only, `0` never; each source keeps its own orientation
@@ -5034,7 +5034,7 @@ index 70251cac..a0d75245 100644
  DM_PRELOAD	diagnostic	Set: on the Mac, runs the host's early background loading (`dm_host_preload_start`) as the iOS app does, to exercise that path
  DM_PRESENT_DEPTH	switch	`=<n>` (default 1): without the display link (`DM_PRESENT_LINK=0`), the acquire waits until at most n presents queued are not yet on screen or dropped, as the drawables' presented handlers report, so a frame cap the game holds no longer piles frames up in the present queue and the layer's drawables (not with present snapshots); `0` is the Switch's double buffering, which a Mac holds only below the screen's rate (about 40 fps at most at a 60 fps cap). Each 300 shown frames the log gives the time from the game's enqueue to the screen (`present: game enqueue to screen`) and these waits
 diff --git a/docs/settings.md b/docs/settings.md
-index 9f7dbb8e..ad5c299e 100644
+index 417bae2b..bad905c9 100644
 --- a/docs/settings.md
 +++ b/docs/settings.md
 @@ -17,7 +17,7 @@ Each game comes with the settings it was tested with: its profile in this reposi
@@ -5046,7 +5046,7 @@ index 9f7dbb8e..ad5c299e 100644
  
  ## Game
  
-@@ -102,6 +102,8 @@ The game's own languages. The app was packed with one of them; pick another here
+@@ -106,6 +106,8 @@ The game's own languages. The app was packed with one of them; pick another here
  
  iPhone, iPad and Mac. **Fit**, the default, shows the game's picture (16:9, or the taller one of [Picture shape](#picture-shape)) as large as it fits, with black bars where the screen has another shape. **Fill** enlarges it until it covers the whole screen and crops what lies outside; nothing is stretched. An iPhone loses some of the top and bottom, an iPad some of each side, so health bars, subtitles or maps near the edges can be cut off. A picture that fills the screen without cropping needs a patch for each game that renders a wider view. On iPhone and iPad, Fill applies in landscape; in portrait the picture stays fitted above the controls, and on a TV it is always fitted. On a Mac, Fill crops the picture to the window's shape: in fullscreen on a 16:10 screen a 16:9 game fills it and loses about 5.5 % at each side, with nothing stretched.
  
@@ -5055,7 +5055,7 @@ index 9f7dbb8e..ad5c299e 100644
  ### Picture shape
  
  Games whose profile supports it (Breath of the Wild, Animal Crossing: New Horizons). **iPhone Duo screen (1.43:1)** renders a taller picture of the Duo's own shape: the sides of 16:9 with more above and below, and the HUD at the screen's edges. **16:9** is the Switch's picture. The taller picture has about a quarter more pixels, so it runs a little slower and warmer.
-@@ -249,7 +251,7 @@ Sets every setting back to the game's tested default; **Play** then forgets your
+@@ -259,7 +261,7 @@ Sets every setting back to the game's tested default; **Play** then forgets your
  
  ## The Mac settings window
  
@@ -5064,7 +5064,7 @@ index 9f7dbb8e..ad5c299e 100644
  
  Click **Play** (or press Return) to start the game. **Quit**, ⌘Q or closing the window ends the app without the game. The app remembers your choices for that game, and a game started without the window, from a front end or with the window turned off, uses them too ([Saved choices](frontends.md#saved-choices)). A setting fixed by an `env.txt` or by the program that started the app is shown greyed out.
  
-@@ -304,7 +306,7 @@ A line like `DM_PRESENT_SNAP=0` in `Documents/env.txt` (in the Files app, under
+@@ -315,7 +317,7 @@ A line like `DM_PRESENT_SNAP=0` in `Documents/env.txt` (in the Files app, under
  | Display mode (Mac) | `DM_FULLSCREEN` | `1` fullscreen, `0` a window |
  | Cloud saves folder (Mac) | `DM_SAVE_SYNC` | a folder; `icloud`: iCloud Drive › nxnative Saves; `0`: off |
  | Start save backups | `DM_SAVE_BACKUPS` | `0`: off (on by default: keeps up to 10 / 256 MB in `<save>-backups/<date> start`) |

@@ -4,7 +4,7 @@ Date: Thu, 5 Nov 2026 12:00:00 -0600
 Subject: [PATCH] Launcher: a game controller moves around the settings screen and plays
 ---
 diff --git a/dm/ios/Sources/Launcher.swift b/dm/ios/Sources/Launcher.swift
-index 0e8b8ed1..ec228d86 100644
+index 9d4a25c5..17e20ec3 100644
 --- a/dm/ios/Sources/Launcher.swift
 +++ b/dm/ios/Sources/Launcher.swift
 @@ -45,6 +45,7 @@ private struct CloudSavesSection: View {
@@ -29,7 +29,7 @@ index 0e8b8ed1..ec228d86 100644
      var body: some View {
          GeometryReader { geometry in
              // Landscape: the game's name and Play on the left third, the settings beside them; upright (Rotation, an iPad turned), the name and Play above the settings
-@@ -139,22 +147,33 @@ private struct LauncherView: View {
+@@ -141,17 +149,25 @@ private struct LauncherView: View {
              Text("Version \((info("CFBundleShortVersionString") as? String) ?? "")")
                  .font(.callout).foregroundStyle(.secondary)
              playButton
@@ -49,13 +49,14 @@ index 0e8b8ed1..ec228d86 100644
                  let rows = m.rows(in: section)
                  if !rows.isEmpty {
                      Section(section) {
--                        ForEach(rows) { SettingRow(s: $0, m: m) }
-+                        ForEach(rows) { row in
+                         ForEach(rows) { row in
+-                            SettingRow(s: row, m: m)
 +                            SettingRow(s: row, m: m).id(row.env)
 +                                .listRowBackground(focused(row.env) ? Color.accentColor.opacity(0.4) : Color(uiColor: .secondarySystemGroupedBackground))
-+                        }
+                             if row.env == "DM_NETWORK", m.values["DM_NETWORK"] == "lan" { LanPeersField(m: m) }
+                         }
                      }
-                 }
+@@ -159,7 +175,8 @@ private struct LauncherView: View {
              }
              Section {
                  Button("Reset to tested defaults") { m.reset() }
@@ -65,7 +66,7 @@ index 0e8b8ed1..ec228d86 100644
              } footer: {
                  Text("Brings back all settings this game was tested with.")
              }
-@@ -179,6 +198,8 @@ private struct LauncherView: View {
+@@ -187,6 +204,8 @@ private struct LauncherView: View {
          }
          .listStyle(.insetGrouped)
          .contentMargins(.horizontal, 12, for: .scrollContent)
@@ -74,7 +75,7 @@ index 0e8b8ed1..ec228d86 100644
      }
  
      @ViewBuilder var playButton: some View {
-@@ -235,6 +256,7 @@ private struct LauncherView: View {
+@@ -243,6 +262,7 @@ private struct LauncherView: View {
      private func go(_ choice: String?) {
          asking = nil
          if let choice { setenv("DM_SAVE_SYNC_CHOICE", choice, 1); fputs("launcher: DM_SAVE_SYNC_CHOICE=\(choice)\n", stderr) }
