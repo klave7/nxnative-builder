@@ -4,23 +4,23 @@ Date: Sun, 1 Nov 2026 12:00:00 -0600
 Subject: [PATCH] Control editor from the gear menu: split A B X Y, key labels, stick styles, button opacity
 ---
 diff --git a/dm/games/settings.tsv b/dm/games/settings.tsv
-index 649b99d4..7932196b 100644
+index 586f384e5..1c30510d2 100644
 --- a/dm/games/settings.tsv
 +++ b/dm/games/settings.tsv
-@@ -32,6 +32,7 @@ DM_PICTURE_FIT	choice	fit=Fit,blur=Fit with blurred bars?platform:ios,image=Fit
+@@ -39,6 +39,7 @@ DM_PICTURE_FIT	choice	fit=Fit,blur=Fit with blurred bars,image=Fit with still-im
  DM_ROTATION	choice	auto=Automatic,landscape=Landscape,portrait=Portrait	auto	platform:ios	Game	Rotation
  DM_SHOW_FPS	toggle	-	build:DM_SHOW_FPS	platform:ios	Game	Frame-rate counter
  DM_TOUCH_HAPTICS	toggle	-	1	platform:ios	Controls	Touch feedback
 +DM_PAD_EDIT	toggle	-	0	platform:ios	Controls	Edit controls at start	Opens the control editor once when the game starts. You can also choose Edit controls in the in-game menu (the gear) during play.
+ DM_MENU_BUTTON	choice	dim=Dimmed,fade=Auto-hide,off=Off	dim	platform:ios	Controls	Menu button
  DM_RUMBLE	toggle	-	1	always	Controls	Game rumble		level=basic
- DM_RUMBLE_GAIN	range	0:3:0.1	1.0	always	Controls	Rumble strength		needs=DM_RUMBLE=1
- DM_RUMBLE_MIN	range	0:0.9:0.05	0	always	Controls	Rumble cutoff
+ DM_RUMBLE_GAIN	range	0:16:0.5	1.0	always	Controls	Rumble strength		needs=DM_RUMBLE=1
 diff --git a/dm/ios/Sources/DmGameMenu.h b/dm/ios/Sources/DmGameMenu.h
-index 784727b3..38ea7be8 100644
+index 12e2aa007..2c41fa067 100644
 --- a/dm/ios/Sources/DmGameMenu.h
 +++ b/dm/ios/Sources/DmGameMenu.h
-@@ -9,6 +9,7 @@ extern "C" {
- void *dm_game_menu(void);   // GameMenu.swift: a retained UIMenu, rebuilt each time it opens
+@@ -10,6 +10,7 @@ void *dm_game_menu(void);   // GameMenu.swift: a retained UIMenu, rebuilt each t
+ void front_screenshot_take(void);   // front_ios.m: clean async screenshot of the next presented frame → Photos (fallback: DM_ALBUM_DIR / Documents/album)
  int dm_pad_layout(void);   // DmGamepad.m: 0 = 2D, 1 = 3D, 2 = Tap (DM_GAME_PAD_LAYOUT's numbers)
  bool dm_pad_layout_offered(int layout);   // Tap only in handheld mode
 +void dm_pad_edit(void);   // opens the control editor (DmGamepad.m)
@@ -28,13 +28,13 @@ index 784727b3..38ea7be8 100644
  void dm_gamepad_touch_feedback(bool on);   // DM_TOUCH_HAPTICS
  bool dm_setting_live(const char *env, const char *value);   // front_ios.m: value NULL asks whether the running game takes env at once; otherwise applies it
 diff --git a/dm/ios/Sources/DmGamepad.m b/dm/ios/Sources/DmGamepad.m
-index cee5cddd..ca264b7b 100644
+index d89e00d92..3b4bbff5a 100644
 --- a/dm/ios/Sources/DmGamepad.m
 +++ b/dm/ios/Sources/DmGamepad.m
-@@ -13,6 +13,11 @@
- //   Touches no control takes (in 3D, those outside the right third) go to the game's touch screen when DmLayout assigns a local game viewport (pushGame; Super Mario Galaxy's pointer in handheld mode).
- //   The virtual gamepad (all but the menu button) hides while a physical controller is connected and comes back when it is removed; unclaimed touches go to the game only when a local game viewport exists. Physical controllers keep every button (D-pad and right stick included) and map by position: bottom = B, right = A, left = Y, top = X (same positions as on a Switch controller); a Nintendo pad maps by its labels (pad_apple.h).
- //   Each physical controller is a player of its own (local co-op), as on the Mac: the first one connected is player 1, together with the touch gamepad, the next player 2, and so on up to 8; see "Physical controllers" below.
+@@ -15,6 +15,11 @@
+ //   The virtual gamepad (all but the menu button) hides while a physical controller or keyboard is connected and comes back when neither remains; unclaimed touches go to the game only when a local game viewport exists. Physical controllers keep every button (D-pad and right stick included) and map by position: bottom = B, right = A, left = Y, top = X (same positions as on a Switch controller); a Nintendo pad maps by its labels (pad_apple.h).
+ //   Physical keyboards (GCKeyboard) use the Mac key map (front_mac.m): WASD left stick, arrow keys D-pad (with Shift held: right stick), J=A K=B U=X I=Y, F/G stick presses, Q/E/Z/C = L/R/ZL/ZR, Return=+ Tab=−, [ / ] = SL/SR on a single Joy-Con, Space=shake.
+ //   Each physical controller is a player of its own (local co-op), as on the Mac: the first one connected is player 1, together with the touch gamepad and physical keyboard, the next player 2, and so on up to 8; see "Physical controllers" below.
 +//   Edit mode: open the in-game menu (the gear) and choose Edit controls (or turn on "Edit controls at start", DM_PAD_EDIT, on the settings screen) to drag each control where you want it and set its size (a slider);
 +//     the positions are offsets from the built-in layout in u and the sizes factors, shared by the 2D and the 3D layout, kept in NSUserDefaults (DmPadCustom); not offered in the Tap layout.
 +//     Each control can also be switched off (and the D-pad, L3 and R3 on in 2D): the choices are kept per layout (DmPadShown), the built-in ones where there is none. The editor draws a control that is off dimmed, so it can be picked and switched on again; the layout button is always there.
@@ -43,7 +43,7 @@ index cee5cddd..ca264b7b 100644
  //   Shaking the phone shakes the controller (DM_BTN_SHAKE: its six-axis sensor, hle_hid.c), whichever controls are in use; see "Shaking the phone" below.
  #import <UIKit/UIKit.h>
  #import <GameController/GameController.h>
-@@ -35,6 +40,7 @@
+@@ -38,6 +43,7 @@
  #import "DmGameMenu.h"
  
  enum { B_A = 0, B_B, B_X, B_Y, B_LS, B_RS, B_L, B_R, B_ZL, B_ZR, B_PLUS, B_MINUS, B_LEFT, B_UP, B_RIGHT, B_DOWN, B_N };
@@ -51,15 +51,16 @@ index cee5cddd..ca264b7b 100644
  enum { C_NONE = 0, C_STICK, C_DPAD, C_FACE, C_BTN, C_GAME };   // which control a touch holds; C_GAME: none, the touch goes to the game's touch screen (finger slot << 8)
  
  static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
-@@ -131,10 +137,26 @@ static void phone_motion_start(UIView *body) {
-     K_RSWIPE = 1.0 / 3,                             // right stick area: this fraction of the screen width from the right edge (not in u)
-     K_CLICK_X = 102, K_CLICK_R = 17;                // L3 / R3: centre from the outer edge (level with ZL / ZR), radius
+@@ -211,11 +217,27 @@ static void phone_motion_start(UIView *body) {
+ static const CGFloat K_MENU_IDLE_ALPHA = 0.25;      // idle opacity in Dimmed mode
+ typedef NS_ENUM(NSInteger, DmMenuMode) { DmMenuModeDim = 0, DmMenuModeFade = 1, DmMenuModeOff = 2 };
  static const int k_btns[] = {B_ZL, B_L, B_ZR, B_R, B_MINUS, B_PLUS, B_LS, B_RS};   // keys locked at touch-down (L3 / R3 only in the 3D layout)
 +static NSString *const k_custom_key = @"DmPadCustom";   // NSUserDefaults: E_N triples [dx, dy, size] (dx, dy in u from the built-in place, size a factor); absent = the built-in layout
 +static NSString *const k_stick_key = @"DmPadStick";   // NSUserDefaults: [left, right] stick styles, 0 = floating, 1 = fixed, 2 = off, 3 = floating and invisible (the left stick is turned off by its entry in k_shown_key); absent = K_SS_LEFT, K_SS_RIGHT
 +static NSString *const k_shown_key = @"DmPadShown";   // NSUserDefaults: for 2D and 3D, E_N numbers each: 0 = the layout's built-in choice, 1 = on, 2 = off
 +static const CGFloat K_SIZE_MIN = 0.5, K_SIZE_MAX = 1.6;
  static NSString *const k_layout_key = @"DmPadLayout";   // NSUserDefaults: 0 = 2D, 1 = 3D, 2 = Tap (DM_GAME_PAD_LAYOUT's numbers)
+ static NSString *const k_menu_position_key = @"DmMenuPosition";
  int dm_opmode(void);   // hle_oe.c: 0 = handheld
  
 -@interface DmGamepad : UIView
@@ -78,8 +79,8 @@ index cee5cddd..ca264b7b 100644
 +- (void)enterEdit;
  - (void)arrange:(DmLayout)layout;
  - (BOOL)menuTakes:(CGPoint)p;
- @end
-@@ -152,19 +174,37 @@ @implementation DmGamepad {
+ - (void)menuOpen:(BOOL)open;
+@@ -244,11 +266,13 @@ @implementation DmGamepad {
      NSMapTable<UITouch *, NSNumber *> *_owner;     // touch → control (with the key for C_BTN or the stick for C_STICK, << 8)
      UITouch *_stick[2]; CGPoint _stickNow[2];      // the touch holding each stick and where it is now (0 left, 1 right)
      CGPoint _rCentre;                              // the right stick's centre: where its touch landed, dragged along past K_RSTICK_R
@@ -90,13 +91,20 @@ index cee5cddd..ca264b7b 100644
      CAShapeLayer *_ring, *_knob;                   // the left stick (the right one is not drawn)
      DmMenuButton *_menu;                           // opens the in-game menu (GameMenu.swift)
 +    CAShapeLayer *_ringR, *_knobR;                 // the right stick, drawn as a fixed one, or while held when floating
+     DmMenuMode _menuMode;                          // DM_MENU_BUTTON: dim (25% idle), fade (0% until touch), off (hidden)
+     BOOL _menuIsOpen, _menuDragging;               // keep the gear visible while it or its menu is in use
+     NSTimeInterval _menuRevealedAt;                // timestamp of the touch event that revealed an auto-hidden gear: that touch does not open it
+@@ -256,7 +280,7 @@ @implementation DmGamepad {
+     BOOL _menuMoved;
      UIImpactFeedbackGenerator *_touchFeedback;       // one short feedback per touch-control press edge
      unsigned _hapticSticks;
 -    BOOL _stickShown;                              // the left stick was held at the last refresh
 +    BOOL _stickShown;                              // a stick was held at the last refresh
      BOOL _full, _tap;                              // the 3D layout / the Tap layout is current
-     CALayer *_controls;                            // holds every control layer: hidden while a physical controller is connected (the view itself stays, for game touches)
-     BOOL _padOff;                                  // a physical controller is connected: every touch goes to the game
+     CALayer *_controls;                            // holds every control layer: hidden while a physical controller or keyboard is connected (the view itself stays, for game touches)
+     BOOL _padOff;                                  // a physical controller or keyboard is connected: every touch goes to the game
+@@ -265,6 +289,22 @@ @implementation DmGamepad {
+     NSHashTable<id> *_textEditing;                 // active UITextField / UITextView editors; weak so a deallocated field never sticks editing on
      DmLayout _layout;
      UITouch *_game[16];                            // touches on the game's touch screen by finger slot
 +    float _dx[E_N], _dy[E_N], _sz[E_N];            // the player's offset (u) and size factor of each control
@@ -118,15 +126,15 @@ index cee5cddd..ca264b7b 100644
  }
  
  static UIColor *k_idle, *k_on, *k_line, *k_ringFill, *k_text, *k_textOn;
-@@ -179,7 +219,6 @@ @implementation DmGamepad {
+@@ -279,7 +319,6 @@ @implementation DmGamepad {
      t.string = s; t.alignmentMode = kCAAlignmentCenter; t.foregroundColor = k_text.CGColor;
      [parent addSublayer:t]; return t;
  }
 -static BOOL fullOnly(int b) { return b == B_LS || b == B_RS || b >= B_LEFT; }   // keys shown only in the 3D layout
- 
- - (instancetype)initWithFrame:(CGRect)f {
-     if ((self = [super initWithFrame:f])) {
-@@ -205,10 +244,15 @@ - (instancetype)initWithFrame:(CGRect)f {
+ static BOOL parseMenuPosition(NSString *value, CGPoint *out) {
+     if (!value.length) return NO;
+     double x = 0, y = 0; char extra = 0;
+@@ -314,10 +353,15 @@ - (instancetype)initWithFrame:(CGRect)f {
          _knob = shape(_controls);
          CAShapeLayer *in = [CAShapeLayer layer]; in.fillColor = nil; in.strokeColor = k_line.CGColor; in.lineWidth = 1.5;   // inner ring of the knob
          [_knob addSublayer:in];
@@ -143,7 +151,7 @@ index cee5cddd..ca264b7b 100644
          }
          _menu = [DmMenuButton buttonWithType:UIButtonTypeCustom];
          _menu.backgroundColor = k_idle; _menu.layer.borderColor = k_line.CGColor; _menu.layer.borderWidth = 1.5;
-@@ -221,7 +265,12 @@ - (instancetype)initWithFrame:(CGRect)f {
+@@ -346,7 +390,12 @@ - (instancetype)initWithFrame:(CGRect)f {
          NSNumber *saved = [NSUserDefaults.standardUserDefaults objectForKey:k_layout_key];
          int l = saved ? (int)saved.integerValue : DM_GAME_PAD_LAYOUT;
          if (l == 2 && dm_opmode() != 0) l = 0;   // Tap only in handheld mode (env.txt's DM_OPMODE may have changed it)
@@ -157,8 +165,8 @@ index cee5cddd..ca264b7b 100644
          [self applyLayout];
          NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
          [nc addObserver:self selector:@selector(padsChanged:) name:GCControllerDidConnectNotification object:nil];
-@@ -230,13 +279,21 @@ - (instancetype)initWithFrame:(CGRect)f {
-         [self padsChanged:nil];
+@@ -363,6 +412,11 @@ - (instancetype)initWithFrame:(CGRect)f {
+         [self keyboardChanged:nil];
          motion_start();
          phone_motion_start(self);
 +        const char *ed = getenv("DM_PAD_EDIT");
@@ -168,6 +176,8 @@ index cee5cddd..ca264b7b 100644
 +        }
      }
      return self;
+ }
+@@ -375,8 +429,11 @@ - (void)dealloc {
  }
  - (void)applyLayout {   // show / hide the controls for the current layout
      [CATransaction begin]; [CATransaction setDisableActions:YES];
@@ -181,7 +191,7 @@ index cee5cddd..ca264b7b 100644
      [CATransaction commit];
  }
  - (int)padLayout { return _tap ? 2 : _full ? 1 : 0; }
-@@ -267,22 +324,41 @@ - (CGRect)safe { return CGRectIntersection(_layout.controls, UIEdgeInsetsInsetRe
+@@ -426,22 +483,41 @@ - (CGRect)safe { return CGRectIntersection(_layout.controls, UIEdgeInsetsInsetRe
  - (CGRect)corner { if (_layout.separated) return self.safe; UIEdgeInsets i = self.safeAreaInsets; i.left *= K_CORNER_IN; i.right *= K_CORNER_IN; return UIEdgeInsetsInsetRect(self.bounds, i); }   // the rectangle the bottom-corner controls use
  - (CGFloat)u { if (_layout.separated) { CGRect s = self.safe; return MIN(MIN(s.size.height / 430.0, s.size.width / 700.0), 1.3); } return MIN(self.bounds.size.height / 430.0, 1.3); }   // 1 = 430 points tall (iPhone Pro Max landscape)
  static CGPoint side(CGRect s, int right, CGFloat dx, CGFloat y) { return CGPointMake(right ? CGRectGetMaxX(s) - dx : CGRectGetMinX(s) + dx, y); }
@@ -228,7 +238,7 @@ index cee5cddd..ca264b7b 100644
      if (self.portraitControls) {
          CGPoint p = [self portraitThumbCenter:NO];
          if (_full) p.x -= self.dpadR + 6 * self.u;
-@@ -291,10 +367,14 @@ - (CGPoint)stickHome {
+@@ -450,10 +526,14 @@ - (CGPoint)stickHome {
      CGRect s = self.corner;
      return side(s, 0, K_STICK_X * self.u, CGRectGetMaxY(s) - K_PAD_Y * self.u);
  }
@@ -246,7 +256,7 @@ index cee5cddd..ca264b7b 100644
      if (self.portraitControls) {
          CGPoint p = [self portraitThumbCenter:NO];
          p.x += [self stickR:0] + 6 * self.u;
-@@ -303,17 +383,18 @@ - (CGPoint)dpadCenter {
+@@ -462,17 +542,18 @@ - (CGPoint)dpadCenter {
      CGRect s = self.corner; CGFloat u = self.u;
      return side(s, 0, K_LOW_X * u, CGRectGetMaxY(s) - K_LOW_Y * u);
  }
@@ -269,9 +279,27 @@ index cee5cddd..ca264b7b 100644
 +- (CGRect)pillRect:(int)b { CGRect s = self.safe; CGFloat u = self.u, k = [self sc:elemOf(b)], w = K_PILL_W * u * k, h = K_PILL_H * u * k;
 +    CGPoint c = add(CGPointMake(CGRectGetMidX(s) + (b == B_PLUS ? K_PILL_DX : -K_PILL_DX) * u, CGRectGetMinY(s) + MAX(K_PILL_Y * u, _layout.separated ? 14 : 0)), [self off:elemOf(b)]);   // − on the left, + on the right
      return CGRectMake(c.x - w / 2, c.y - h / 2, w, h); }
- - (CGPoint)menuCenter { CGRect s = self.safe; return CGPointMake(CGRectGetMidX(s), CGRectGetMinY(s) + MAX(K_PILL_Y * self.u, _layout.separated ? 14 : 0)); }
- 
-@@ -322,6 +403,7 @@ - (CGFloat)buttonDistance:(int)b point:(CGPoint)p {
+ - (CGPoint)defaultMenuCenter { CGRect s = self.safe; return CGPointMake(CGRectGetMidX(s), CGRectGetMinY(s) + MAX(K_PILL_Y * self.u, _layout.separated ? 14 : 0)); }
+ - (CGFloat)menuHitRadius { return MAX(K_MENU_R * self.u * 1.6, 22); }
+@@ -493,14 +574,14 @@ - (BOOL)menuPositionLeavesControlsFree:(CGPoint)p {   // keep the gear's hit are
+     if (_tap || _padOff) return YES;
+     CGFloat u = self.u, mr = K_MENU_R * u, hr = self.menuHitRadius;
+     if (dist(p, self.stickHome) <= [self stickR:0] + hr) return NO;
+-    if (_full && dist(p, self.dpadCenter) <= self.dpadR + hr) return NO;
++    if ([self on:E_DPAD] && dist(p, self.dpadCenter) <= self.dpadR + hr) return NO;
+     if (dist(p, self.faceCenter) <= self.faceGap + mr) return NO;
+     for (int b = B_A; b <= B_Y; b++) if (dist(p, [self facePos:b]) <= self.faceR + hr) return NO;
+     for (int i = 0; i < (int)(sizeof k_btns / sizeof *k_btns); i++) {
+         int b = k_btns[i];
+-        if (fullOnly(b) && !_full) continue;
++        if (![self on:keyElem(b)]) continue;   // a control the layout or the player turned off takes no room
+         if (isDrop(b)) { if (dist(p, [self dropCenter:b]) <= [self dropR:b] + hr) return NO; }
+-        else if (isClick(b)) { if (dist(p, [self clickCenter:b]) <= K_CLICK_R * u + hr) return NO; }
++        else if (isClick(b)) { if (dist(p, [self clickCenter:b]) <= [self clickR:b] + hr) return NO; }
+         else { if (rectDist(p, [self pillRect:b]) <= mr + 4 * u) return NO; }
+     }
+     return YES;
+@@ -549,6 +630,7 @@ - (CGFloat)buttonDistance:(int)b point:(CGPoint)p {
      CGFloat u = self.u;
      if (isDrop(b)) return dist(p, [self dropCenter:b]) / MAX([self dropR:b] * 1.35, _layout.separated ? 22 : 0);
      if (isClick(b)) return dist(p, [self clickCenter:b]) / MAX(K_CLICK_R * u * 1.35, _layout.separated ? 22 : 0);
@@ -279,7 +307,7 @@ index cee5cddd..ca264b7b 100644
      CGRect r = CGRectInset([self pillRect:b], -8 * u, -8 * u);
      if (!_layout.separated && !CGRectContainsPoint(r, p)) return CGFLOAT_MAX;
      CGFloat w = MAX(r.size.width, _layout.separated ? 28 : 0), h = MAX(r.size.height, _layout.separated ? 28 : 0);
-@@ -329,8 +411,10 @@ - (CGFloat)buttonDistance:(int)b point:(CGPoint)p {
+@@ -556,8 +638,10 @@ - (CGFloat)buttonDistance:(int)b point:(CGPoint)p {
  }
  - (int)btnAt:(CGPoint)p {   // Locked at touch-down; nearest normalized target wins overlapping separated-layout hits.
      int best = -1; CGFloat distance = 1;
@@ -292,7 +320,7 @@ index cee5cddd..ca264b7b 100644
          CGFloat d = [self buttonDistance:b point:p];
          if (d <= 1 && (best < 0 || d < distance)) {
              best = b; distance = d;
-@@ -394,7 +478,7 @@ - (void)recompute {
+@@ -622,7 +706,7 @@ - (void)recompute {
      g_touch_btn = face | dpad | btn; g_touch_lx = ax[0]; g_touch_ly = ax[1]; g_touch_rx = ax[2]; g_touch_ry = ax[3];
      pthread_mutex_unlock(&g_mu);
      publish();
@@ -301,15 +329,15 @@ index cee5cddd..ca264b7b 100644
      if (changed || stick || _stickShown) [self refresh];   // also refresh on the stick release so the knob returns to the centre
      _stickShown = stick;
  }
-@@ -431,6 +515,7 @@ - (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)e {
+@@ -663,6 +747,7 @@ - (UIView *)hitTest:(CGPoint)p withEvent:(UIEvent *)e {
      return v == self && front_web_touch() && ![self controlAt:p] ? nil : v;
  }
  - (void)touchesBegan:(NSSet<UITouch *> *)ts withEvent:(UIEvent *)e {
 +    if (_edit) { [self editBegan:ts]; return; }
      BOOL game = NO;
+     if (_menuMode == DmMenuModeFade) [self showMenu];
      for (UITouch *t in ts) {
-         if (_padOff) { game |= [self gameBegin:t]; continue; }
-@@ -441,10 +526,12 @@ - (void)touchesBegan:(NSSet<UITouch *> *)ts withEvent:(UIEvent *)e {
+@@ -674,10 +759,12 @@ - (void)touchesBegan:(NSSet<UITouch *> *)ts withEvent:(UIEvent *)e {
          if (_tap) { game |= [self gameBegin:t]; continue; }
          // diamond, D-pad, left stick: take the one with the smallest distance / grab radius, if it is <= 1
          CGFloat best = 1; int kind = C_NONE, idx = 0;
@@ -326,7 +354,7 @@ index cee5cddd..ca264b7b 100644
          if (kind == C_FACE) { [_owner setObject:@(C_FACE) forKey:t]; [_faceOf setObject:@([self faceAt:p]) forKey:t]; }
          else if (kind == C_DPAD) [_owner setObject:@(C_DPAD) forKey:t];
          else if (kind == C_STICK) { [_owner setObject:@(C_STICK | (uint64_t)idx << 8) forKey:t]; _stick[idx] = t; _stickNow[idx] = p; }
-@@ -454,19 +541,22 @@ - (void)touchesBegan:(NSSet<UITouch *> *)ts withEvent:(UIEvent *)e {
+@@ -687,19 +774,22 @@ - (void)touchesBegan:(NSSet<UITouch *> *)ts withEvent:(UIEvent *)e {
      [self recompute];
  }
  - (void)touchesMoved:(NSSet<UITouch *> *)ts withEvent:(UIEvent *)e {
@@ -351,7 +379,7 @@ index cee5cddd..ca264b7b 100644
      BOOL game = NO;
      for (UITouch *t in ts) {
          uint64_t v = [_owner objectForKey:t].unsignedLongLongValue;
-@@ -480,6 +570,270 @@ - (void)touchesEnded:(NSSet<UITouch *> *)ts withEvent:(UIEvent *)e { [self endTo
+@@ -713,6 +803,270 @@ - (void)touchesEnded:(NSSet<UITouch *> *)ts withEvent:(UIEvent *)e { [self endTo
  - (void)touchesCancelled:(NSSet<UITouch *> *)ts withEvent:(UIEvent *)e { [self endTouches:ts tapped:NO]; }
  - (void)reset { [_owner removeAllObjects]; [_faceOf removeAllObjects]; _stick[0] = _stick[1] = nil; for (int i = 0; i < 16; i++) _game[i] = nil; [self pushGame]; [self recompute]; }
  
@@ -622,7 +650,7 @@ index cee5cddd..ca264b7b 100644
  // ---- Shapes ----
  static CGPathRef circlePath(CGPoint c, CGFloat r) { return CGPathCreateWithEllipseInRect(CGRectMake(c.x - r, c.y - r, 2 * r, 2 * r), NULL); }
  static CGPathRef dropPath(CGPoint c, CGFloat r, CGFloat tipAngle, CGFloat round) {   // teardrop: circle + two tangents meeting at the tip, tip slightly rounded
-@@ -502,10 +856,17 @@ static CGPathRef armPath(CGPoint c, CGFloat R, CGFloat w, CGFloat in, CGFloat an
+@@ -735,10 +1089,17 @@ static CGPathRef armPath(CGPoint c, CGFloat R, CGFloat w, CGFloat in, CGFloat an
      CGPathCloseSubpath(p); return p;
  }
  static void setPath(CAShapeLayer *l, CGPathRef p) { l.path = p; l.shadowPath = p; CGPathRelease(p); }
@@ -641,7 +669,7 @@ index cee5cddd..ca264b7b 100644
      t.frame = CGRectMake(c.x - w / 2, c.y - h / 2, w, h);
      CFRelease(f);
  }
-@@ -520,30 +881,39 @@ - (void)layoutSubviews {
+@@ -753,20 +1114,23 @@ - (void)layoutSubviews {
          _label[b].contentsScale = scale; [_label[b] setNeedsDisplay];
      }
      _controls.frame = self.layer.bounds;
@@ -668,7 +696,9 @@ index cee5cddd..ca264b7b 100644
 +        CGFloat mid = (K_ARM_IN * u * ds + self.dpadR) / 2; CGPoint dc = self.dpadCenter;   // a label the player gave the arm sits on its middle
 +        placeLabel(_label[arms[i].b], CGPointMake(dc.x + sin(arms[i].angle) * mid, dc.y - cos(arms[i].angle) * mid), 14 * u * ds); }
      CGFloat mr = K_MENU_R * u; CGPoint mc = self.menuCenter;
-     _menu.frame = CGRectMake(mc.x - mr, mc.y - mr, 2 * mr, 2 * mr); _menu.layer.cornerRadius = mr;
+     if (_menuDragging) {
+         CGRect area = self.menuTravelArea;
+@@ -778,11 +1142,17 @@ - (void)layoutSubviews {
      _menu.layer.shadowPath = [UIBezierPath bezierPathWithOvalInRect:_menu.bounds].CGPath;
      [_menu setImage:[UIImage systemImageNamed:@"gearshape.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:13 * u weight:UIImageSymbolWeightSemibold]] forState:UIControlStateNormal];
      setPath(_ring, circlePath(self.stickHome, [self stickR:0]));
@@ -687,7 +717,7 @@ index cee5cddd..ca264b7b 100644
      [self refresh];
  }
  - (void)safeAreaInsetsDidChange { [super safeAreaInsetsDidChange]; [self setNeedsLayout]; }
-@@ -551,9 +921,27 @@ - (void)refresh {   // pressed state → fill, sticks → knob position
+@@ -790,9 +1160,27 @@ - (void)refresh {   // pressed state → fill, sticks → knob position
      uint64_t all = _faceBits | _dpadBits | _btnBits;
      [CATransaction begin]; [CATransaction setDisableActions:YES];
      for (int b = 0; b < B_N; b++) { BOOL on = (all >> b) & 1;
@@ -717,16 +747,15 @@ index cee5cddd..ca264b7b 100644
      [CATransaction commit];
  }
  
-@@ -753,7 +1141,7 @@ - (void)padsChanged:(NSNotification *)note {
-         if (!usable || g_merge) LOG("controller %s: %s%s", gone ? "disconnected" : "connected", pad_name(c), usable ? "" : " (no supported gamepad profile: not used)");
-     }
-     BOOL any = g_merge ? pads_merged(gone) : pads_slotted(gone);
--    dispatch_async(dispatch_get_main_queue(), ^{ self->_padOff = any; self->_controls.hidden = any; [self reset]; });   // the touch gamepad hides while any controller is in use
-+    dispatch_async(dispatch_get_main_queue(), ^{ self->_padOff = any; self->_controls.hidden = any; if (any) [self leaveEdit]; [self reset]; });   // the touch gamepad hides while any controller is in use
+@@ -801,6 +1189,7 @@ - (void)updateControlsVisibility {
+     if (_padOff == hidden) return;
+     _padOff = hidden;
+     _controls.hidden = hidden;
++    if (hidden) [self leaveEdit];   // a controller or keyboard takes over: the editor closes
+     [self reset];
+     [self setNeedsLayout];   // recheck the movable gear against visible/hidden controls
  }
- @end
- 
-@@ -914,6 +1302,7 @@ static void s2pad_detach(s2_pad *d) {   // d is already off the transport's list
+@@ -1258,6 +1647,7 @@ static void s2pad_detach(s2_pad *d) {   // d is already off the transport's list
  int dm_pad_layout(void) { return g_view ? [g_view padLayout] : 0; }
  bool dm_pad_layout_offered(int layout) { return layout == 0 || layout == 1 || (layout == 2 && dm_opmode() == 0); }
  void dm_pad_layout_set(int layout) { [g_view setPadLayout:layout]; }
@@ -735,10 +764,10 @@ index cee5cddd..ca264b7b 100644
      dispatch_async(dispatch_get_main_queue(), ^{
          for (GCController *c in GCController.controllers) dm_motion_rearm(c);
 diff --git a/dm/ios/Sources/GameMenu.swift b/dm/ios/Sources/GameMenu.swift
-index ea16ba8a..2af702e6 100644
+index 38a2637ef..ca5ffa3d3 100644
 --- a/dm/ios/Sources/GameMenu.swift
 +++ b/dm/ios/Sources/GameMenu.swift
-@@ -41,7 +41,9 @@ private func gameMenuItems() -> [UIMenuElement] {
+@@ -42,7 +42,9 @@ private func gameMenuItems() -> [UIMenuElement] {
      let layouts = (0..<3).filter { dm_pad_layout_offered(Int32($0)) }.map { l in
          UIAction(title: names[l], state: dm_pad_layout() == l ? .on : .off) { _ in dm_pad_layout_set(Int32(l)) }
      }
@@ -750,10 +779,10 @@ index ea16ba8a..2af702e6 100644
      var placed = false
      if let m = gameMenuModel {
 diff --git a/dm/ios/tests/duo/Tests/DuoHarnessTests.m b/dm/ios/tests/duo/Tests/DuoHarnessTests.m
-index b85cf40b..aa5ccfb4 100644
+index 7950ac218..815e85b65 100644
 --- a/dm/ios/tests/duo/Tests/DuoHarnessTests.m
 +++ b/dm/ios/tests/duo/Tests/DuoHarnessTests.m
-@@ -191,6 +191,8 @@ - (void)setUp {
+@@ -286,6 +286,8 @@ - (void)setUp {
  
  - (void)tearDown {
      NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
@@ -761,8 +790,8 @@ index b85cf40b..aa5ccfb4 100644
 +    dm_gamepad_view(CGRectMake(0, 0, 10, 10));   // a new pad reads the saved split again: the next test starts with the diamond whole
      if (self.savedLayout) [defaults setObject:self.savedLayout forKey:@"DmPadLayout"];
      else [defaults removeObjectForKey:@"DmPadLayout"];
-     if (self.controllerListOverridden) {
-@@ -681,6 +683,47 @@ - (void)testFaceTargetsKeepTheirMultiButtonSlideBehavior {
+     if (self.savedMenuPosition) [defaults setObject:self.savedMenuPosition forKey:@"DmMenuPosition"];
+@@ -784,6 +786,47 @@ - (void)testFaceTargetsKeepTheirMultiButtonSlideBehavior {
      XCTAssertEqual(duo_harness_input().buttons, 0);
  }
  
@@ -811,53 +840,53 @@ index b85cf40b..aa5ccfb4 100644
      CGRect bounds = CGRectMake(0, 0, 390, 844);
      UIView *pad = [self padForLayout:[self separatedLayout:bounds] bounds:bounds];
 diff --git a/dm/tools/tests/test_launcher_settings.py b/dm/tools/tests/test_launcher_settings.py
-index ecc981a4..b90b678a 100644
+index 1515c5643..625db7012 100644
 --- a/dm/tools/tests/test_launcher_settings.py
 +++ b/dm/tools/tests/test_launcher_settings.py
-@@ -183,7 +183,7 @@ class LauncherSettingsTests(unittest.TestCase):
-     def test_iphone_switches_only_on_the_iphone(self):   # the frame-rate counter and touch feedback are the iOS front end's (front_ios.m, DmGamepad.m)
+@@ -208,7 +208,7 @@ class LauncherSettingsTests(unittest.TestCase):
+     def test_iphone_switches_only_on_the_iphone(self):   # the frame-rate counter, touch feedback and menu button are the iOS front end's (front_ios.m, DmGamepad.m)
          ios, mac = build(BOTW, 'nvn'), build(BOTW, 'nvn', 'mac')
          self.assertEqual(build(BOTW, 'nvn', 'ios').keys(), ios.keys())   # ios when unset
--        self.assertEqual(set(ios) - set(mac), {'DM_SHOW_FPS', 'DM_TOUCH_HAPTICS', 'DM_ROTATION'})
-+        self.assertEqual(set(ios) - set(mac), {'DM_SHOW_FPS', 'DM_TOUCH_HAPTICS', 'DM_ROTATION', 'DM_PAD_EDIT'})
-         self.assertIn('DM_RUMBLE', mac); self.assertIn('DM_METAL_HUD', mac)
-         self.assertEqual(set(mac) - set(ios), {'DM_FULLSCREEN', 'DM_NVN_ANISO'})   # Mac-only Display mode and NVN texture filtering
-         self.assertNotIn('DM_NVN_ANISO', build('0100535012974000', 'vulkan', 'mac'))
+-        self.assertEqual(set(ios) - set(mac), {'DM_SHOW_FPS', 'DM_TOUCH_HAPTICS', 'DM_MENU_BUTTON', 'DM_PICTURE_FIT', 'DM_ROTATION', 'DM_VIEWPORT_CUSTOM', 'DM_VIEWPORT_SCALE', 'DM_VIEWPORT_X', 'DM_VIEWPORT_Y'})
++        self.assertEqual(set(ios) - set(mac), {'DM_SHOW_FPS', 'DM_TOUCH_HAPTICS', 'DM_MENU_BUTTON', 'DM_PICTURE_FIT', 'DM_PAD_EDIT', 'DM_ROTATION', 'DM_VIEWPORT_CUSTOM', 'DM_VIEWPORT_SCALE', 'DM_VIEWPORT_X', 'DM_VIEWPORT_Y'})
+         menu = ios['DM_MENU_BUTTON']
+         self.assertEqual((menu['section'], menu['kind'], menu['default']), ('Controls', 'choice', 'dim'))
+         self.assertEqual(menu['options'], [['dim', 'Dimmed'], ['fade', 'Auto-hide'], ['off', 'Off']])
 diff --git a/docs/env_switches.tsv b/docs/env_switches.tsv
-index 9e1da5df..8c022036 100644
+index f5284503f..eb300c9d3 100644
 --- a/docs/env_switches.tsv
 +++ b/docs/env_switches.tsv
-@@ -334,6 +334,7 @@ DM_OODLE_SERVE	switch	`=1`: the host answers decode requests on stdin / stdout w
+@@ -345,6 +345,7 @@ DM_OODLE_SERVE	switch	`=1`: the host answers decode requests on stdin / stdout w
  DM_OPEN_USERS	switch	Hexadecimal bitmask of open local users emitted by `oe::ExecuteProgram` from `account::PushOpenUsers` for the next program; `account::PopOpenUsers` consumes it once and opens fresh sessions; relaunch, unpushed hops and missing-program fallback drop it
  DM_OPMODE	player	The operation mode the game sees: `0` handheld, `1` console (default: the profile's `op_mode`, console unless set); read once at startup
- DM_PAD_BACKGROUND	switch	`1` keeps Mac controllers active when the game window loses key focus (`GCController.shouldMonitorBackgroundEvents = YES`, all controller backends stay routed while keyboard and mouse still release; minimizing or opening an in-app modal dialog still releases controllers); off by default; combine with `DM_FOCUS_KEEP=1` for games that pause out of focus
+ DM_PAD_BACKGROUND	player	`1` keeps Mac controllers active and keeps guest focus (`InFocus`, unless `DM_FOCUS_KEEP=0`) when the game window loses key focus (`GCController.shouldMonitorBackgroundEvents = YES`, all controller backends stay routed while keyboard and mouse still release; minimizing or opening an in-app modal dialog still releases controllers); off by default. Mac launcher setting
 +DM_PAD_EDIT	player	`1` opens the on-screen control editor once when the game starts (iOS); launcher setting, **Edit controls at start**
  DM_PAD_IDENTICAL	switch	`0` stops reading identical pads here when GameController lists fewer of their model than IOKit has, such as two Pro Controllers over USB (each a player of its own: a Pro Controller from its report 0x30, another model from its HID elements; `pad_hid_mac.h`, `pad_pro.h`); `DM_HID_PADS=0` stops it too; Mac only
+ DM_PAD_MAP	player	Mac controllers: `<name>=<name>,…` remaps the 16 standard controller buttons (or `none`) after default mapping across all full-controller paths, e.g. `A=B,B=A,X=Y,Y=X` (`input_map.h`); a Mac app also reads it as the saved choice `launcher.DM_PAD_MAP` when the host accepts the whole value
  DM_PAD_MERGE	switch	`=1` merges every controller into player 1, as before, instead of giving each controller a player of its own (Mac and iOS)
- DM_PAD_PRESS_TO_JOIN	player	`1`: a controller is no player until one of its buttons is pressed, then it is the lowest player free, whatever its port, link or model, identical pads included (`front_mac.m`, `DmGamepad.m`, `pad_slots.h`); not with `DM_PAD_MERGE`. Launcher setting
 diff --git a/docs/playing.md b/docs/playing.md
-index 67e5ecb8..8ac1cfb4 100644
+index bddaad920..b22d6733b 100644
 --- a/docs/playing.md
 +++ b/docs/playing.md
 @@ -8,7 +8,7 @@ How to build and install a game: [README](../README.md#how-to-play).
  
  ## Touch controls
  
--The gear at the top centre opens the in-game menu: **Controller layout** switches between **2D** and **3D** (and **Tap**, every touch to the game, in handheld mode), and the settings that take effect at once are there too, such as **Picture**, **Console mode** and **Game rumble** ([In-game menu](settings.md#in-game-menu)). The app remembers your choices. Wonder, Engage, Dread, 13 Sentinels, Link's Awakening, Ace Attorney Investigations Collection, Unicorn Overlord, Rhythm Heaven Groove, Octopath Traveler 0, Pokémon Legends: Z-A, Cuphead, Absolum, Blasphemous 2, Brain Memory Training Academy, The Great Ace Attorney Chronicles, STEINS;GATE RE:BOOT, Big Brain Academy: Brain vs. Brain, Patrick's Parabox, Celeste, Raging Loop and Mario vs. Donkey Kong start in 2D, the other games in 3D (STEINS;GATE RE:BOOT's quick save is R3, in the 3D layout).
-+The gear at the top centre opens the in-game menu: **Controller layout** switches between **2D** and **3D** (and **Tap**, every touch to the game, in handheld mode) and opens **Edit controls** (move, resize, show or hide each control, **Split A B X Y** into four buttons, give any button but the sticks a label of text or emoji, set the sticks' style and the buttons' opacity), and the settings that take effect at once are there too, such as **Picture**, **Console mode** and **Game rumble** ([In-game menu](settings.md#in-game-menu)). The app remembers your choices. Wonder, Engage, Dread, 13 Sentinels, Link's Awakening, Ace Attorney Investigations Collection, Unicorn Overlord, Rhythm Heaven Groove, Octopath Traveler 0, Pokémon Legends: Z-A, Cuphead, Absolum, Blasphemous 2, Brain Memory Training Academy, The Great Ace Attorney Chronicles, STEINS;GATE RE:BOOT, Big Brain Academy: Brain vs. Brain, Patrick's Parabox, Celeste, Raging Loop and Mario vs. Donkey Kong start in 2D, the other games in 3D (STEINS;GATE RE:BOOT's quick save is R3, in the 3D layout).
+-The gear starts at the top centre and opens the in-game menu: **Controller layout** switches between **2D** and **3D** (and **Tap**, every touch to the game, in handheld mode), and the settings that take effect at once are there too, such as **Console mode** and **Game rumble** ([In-game menu](settings.md#in-game-menu)). The app remembers your choices. Wonder, Engage, Dread, 13 Sentinels, Link's Awakening, Ace Attorney Investigations Collection, Unicorn Overlord, Rhythm Heaven Groove, Octopath Traveler 0, Pokémon Legends: Z-A, Cuphead, Absolum, Blasphemous 2, Brain Memory Training Academy, The Great Ace Attorney Chronicles, STEINS;GATE RE:BOOT, Big Brain Academy: Brain vs. Brain, Patrick's Parabox, Celeste, Raging Loop and Mario vs. Donkey Kong start in 2D, the other games in 3D (STEINS;GATE RE:BOOT's quick save is R3, in the 3D layout).
++The gear starts at the top centre and opens the in-game menu: **Controller layout** switches between **2D** and **3D** (and **Tap**, every touch to the game, in handheld mode) and opens **Edit controls** (move, resize, show or hide each control, **Split A B X Y** into four buttons, give any button but the sticks a label of text or emoji, set the sticks' style and the buttons' opacity), and the settings that take effect at once are there too, such as **Console mode** and **Game rumble** ([In-game menu](settings.md#in-game-menu)). The app remembers your choices. Wonder, Engage, Dread, 13 Sentinels, Link's Awakening, Ace Attorney Investigations Collection, Unicorn Overlord, Rhythm Heaven Groove, Octopath Traveler 0, Pokémon Legends: Z-A, Cuphead, Absolum, Blasphemous 2, Brain Memory Training Academy, The Great Ace Attorney Chronicles, STEINS;GATE RE:BOOT, Big Brain Academy: Brain vs. Brain, Patrick's Parabox, Celeste, Raging Loop and Mario vs. Donkey Kong start in 2D, the other games in 3D (STEINS;GATE RE:BOOT's quick save is R3, in the 3D layout).
  
- In 3D, the right stick (the camera in most games) is not drawn: swipe on the right third of the screen, starting anywhere off the buttons. In Super Mario Galaxy and Super Mario Galaxy 2, other touches outside the controls move the pointer; in Captain Toad: Treasure Tracker they touch the game's screen (touch blocks, stun enemies), and in Big Brain Academy: Brain vs. Brain too (its menus and activities).
+ At the top of the same menu, **Take Screenshot** saves the next presented frame at the game's cropped picture resolution — without the touch controls, menu or FPS counter, and correctly tone-mapped when HDR output is on — directly to your Photos library (first use asks for add-only permission). A connected controller's **Capture** (**Share** on an Xbox or PlayStation controller) button takes one too, including Switch 2 controllers over Bluetooth; a short flash and a "Screenshot saved to Photos" note confirm it. If Photos permission is denied or unavailable, the PNG is saved in `Documents/album/` in the Files app instead (overridable with `DM_ALBUM_DIR`).
  
 diff --git a/docs/settings.md b/docs/settings.md
-index bad905c9..66a62308 100644
+index b93613f03..64e322aff 100644
 --- a/docs/settings.md
 +++ b/docs/settings.md
-@@ -291,7 +291,7 @@ Each time the game starts, with or without cloud saves, the save it starts from
+@@ -344,7 +344,7 @@ Each time the game starts, with or without cloud saves, the save it starts from
  
- ## In-game menu
+ On the iPhone and iPad the gear starts at the top centre of the touch controls. Tap it to open the menu or drag it within the safe area; dropping it near the top centre snaps it back to the default slot, and dropping it where it would overlap a touch control returns it to its previous position. The app remembers the position per game and temporarily uses the top centre if that spot would overlap a control in the current layout. [Menu button](#menu-button) controls its visibility, including when a controller is connected.
  
--On the iPhone and iPad the gear at the top centre of the touch controls opens a menu while the game runs; it stays when a controller hides the other controls. It holds **Console mode**, **Picture**, **Rotation** and the **Frame-rate counter**, then **Controller layout** (**2D**, **3D**, and **Tap**, no controls and every touch to the game, in handheld mode), **Touch feedback** and **Game rumble**: the settings that take effect at once. A choice opens to show its options, the current one ticked. The menu's text keeps one size whatever the system text size, so it stays short over the game. A change is remembered as on the settings screen, which shows it at the next start; a setting `Documents/env.txt` fixes is shown, not changed. The other settings need the game to start again, so they are only on the settings screen: close the app fully and open it again.
-+On the iPhone and iPad the gear at the top centre of the touch controls opens a menu while the game runs; it stays when a controller hides the other controls. It holds **Console mode**, **Picture**, **Rotation** and the **Frame-rate counter**, then **Controller layout** (**2D**, **3D**, and **Tap**, no controls and every touch to the game, in handheld mode; then **Edit controls**), **Touch feedback** and **Game rumble**: the settings that take effect at once. A choice opens to show its options, the current one ticked. The menu's text keeps one size whatever the system text size, so it stays short over the game. A change is remembered as on the settings screen, which shows it at the next start; a setting `Documents/env.txt` fixes is shown, not changed. The other settings need the game to start again, so they are only on the settings screen: close the app fully and open it again.
+-The menu holds **Console mode**, **Picture**, **Custom viewport** (with **Picture size**, **Horizontal position** and **Vertical position** while on), **Rotation** and the **Frame-rate counter**, then **Controller layout** (**2D**, **3D**, and **Tap**, no controls and every touch to the game, in handheld mode), **Touch feedback** and **Game rumble**: the settings that take effect at once. A choice or range opens to show its options, the current one ticked. The menu's text keeps one size whatever the system text size, so it stays short over the game. A change is remembered as on the settings screen, which shows it at the next start; a setting `Documents/env.txt` fixes is shown, not changed. The other settings need the game to start again, so they are only on the settings screen: close the app fully and open it again.
++The menu holds **Console mode**, **Picture**, **Custom viewport** (with **Picture size**, **Horizontal position** and **Vertical position** while on), **Rotation** and the **Frame-rate counter**, then **Controller layout** (**2D**, **3D**, and **Tap**, no controls and every touch to the game, in handheld mode; then **Edit controls**), **Touch feedback** and **Game rumble**: the settings that take effect at once. A choice or range opens to show its options, the current one ticked. The menu's text keeps one size whatever the system text size, so it stays short over the game. A change is remembered as on the settings screen, which shows it at the next start; a setting `Documents/env.txt` fixes is shown, not changed. The other settings need the game to start again, so they are only on the settings screen: close the app fully and open it again.
  
  Console mode changes as on a Switch put in or taken out of its dock. While a TV shows the game it stays **Docked**, and the mode you pick applies when the TV is disconnected. **Docked** removes the Tap layout, as a docked Switch reads no touch screen.
  

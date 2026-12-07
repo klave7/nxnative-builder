@@ -4,20 +4,20 @@ Date: Thu, 5 Nov 2026 12:00:00 -0600
 Subject: [PATCH] Launcher: a game controller moves around the settings screen and plays
 ---
 diff --git a/dm/ios/Sources/Launcher.swift b/dm/ios/Sources/Launcher.swift
-index 9d4a25c5..17e20ec3 100644
+index 513914b39..adad7237d 100644
 --- a/dm/ios/Sources/Launcher.swift
 +++ b/dm/ios/Sources/Launcher.swift
-@@ -45,6 +45,7 @@ private struct CloudSavesSection: View {
+@@ -54,6 +54,7 @@ private struct IOSCloudSavesRow: View {
  private struct LauncherView: View {
      @ObservedObject var m: LauncherModel
      let play: () -> Void
 +    @StateObject private var pad: LauncherPad   // a game controller moves around the screen (LauncherPad.swift)
      @State private var memory = os_proc_available_memory()
+     @State private var inAdvanced = false
      @State private var checking = false
-     @State private var check = 0   // which Play the running check is for: one the player went on from without it is dropped
-@@ -54,6 +55,13 @@ private struct LauncherView: View {
-     @State private var cloudFolder = ""
-     @State private var cloudNote = ""
+@@ -67,16 +68,25 @@ private struct LauncherView: View {
+ 
+     private static let publisher: String? = LauncherPublisher.read()
  
 +    init(m: LauncherModel, play: @escaping () -> Void) {
 +        self.m = m; self.play = play
@@ -26,12 +26,32 @@ index 9d4a25c5..17e20ec3 100644
 +
 +    private func focused(_ id: String) -> Bool { pad.active && pad.focus == id }
 +
+     private var advancedChangedCount: Int {
+         m.settings.filter { !$0.basic && !m.fixed.contains($0.env) && !$0.isDefault(m.values[$0.env] ?? $0.def) }.count
+     }
+ 
+     private func openAdvanced() {
+         if reduceMotion { inAdvanced = true } else { withAnimation(.snappy(duration: 0.24, extraBounce: 0)) { inAdvanced = true } }
++        pad.inAdvanced = true; pad.pageChanged()
+     }
+ 
+     private func closeAdvanced() {
+         if reduceMotion { inAdvanced = false } else { withAnimation(.snappy(duration: 0.24, extraBounce: 0)) { inAdvanced = false } }
++        pad.inAdvanced = false; pad.pageChanged()
+     }
+ 
      var body: some View {
-         GeometryReader { geometry in
-             // Landscape: the game's name and Play on the left third, the settings beside them; upright (Rotation, an iPad turned), the name and Play above the settings
-@@ -141,17 +149,25 @@ private struct LauncherView: View {
-             Text("Version \((info("CFBundleShortVersionString") as? String) ?? "")")
-                 .font(.callout).foregroundStyle(.secondary)
+@@ -140,6 +150,7 @@ private struct LauncherView: View {
+         // Rotation turns the screen as soon as it is picked, before Play (front_ios.m dm_rotation_set); the saved pick at once when the screen shows
+         .onAppear {
+             refreshCloudSaves()
++            pad.onAdvanced = { $0 ? openAdvanced() : closeAdvanced() }
+             LanPlay.follow(m)
+             if let v = m.values["DM_ROTATION"] { dm_rotation_set(v) }
+         }
+@@ -163,6 +174,12 @@ private struct LauncherView: View {
+             Text(([Self.publisher] + ["Ver. \((info("CFBundleShortVersionString") as? String) ?? "1.0")"]).compactMap { $0 }.joined(separator: " · "))
+                 .font(.callout).foregroundStyle(.secondary).lineLimit(1)
              playButton
 +                .onAppear { pad.onPlay = { if !checking { start() } } }   // a controller's Play takes the same way as the touch button: the save check first
 +                .overlay(Capsule().stroke(.white, lineWidth: 3).padding(-5).opacity(focused(LauncherPad.play) ? 1 : 0))
@@ -42,54 +62,76 @@ index 9d4a25c5..17e20ec3 100644
          }
      }
  
-     private var settingsList: some View {
+@@ -180,10 +197,11 @@ private struct LauncherView: View {
+     }
+ 
+     private var mainPage: some View {
 +        ScrollViewReader { proxy in
-         List {
-             ForEach(m.sections, id: \.self) { section in
-                 let rows = m.rows(in: section)
-                 if !rows.isEmpty {
-                     Section(section) {
-                         ForEach(rows) { row in
--                            SettingRow(s: row, m: m)
-+                            SettingRow(s: row, m: m).id(row.env)
-+                                .listRowBackground(focused(row.env) ? Color.accentColor.opacity(0.4) : Color(uiColor: .secondarySystemGroupedBackground))
-                             if row.env == "DM_NETWORK", m.values["DM_NETWORK"] == "lan" { LanPeersField(m: m) }
-                         }
+         ScrollView {
+             VStack(spacing: 12) {
+                 Box {
+-                    ForEach(m.settings.filter { $0.basic && m.visible($0) }) { SettingLine($0, m).equatable() }
++                    ForEach(m.settings.filter { $0.basic && m.visible($0) }) { SettingLine($0, m).equatable().padHighlight(focused($0.env)).id($0.env) }
+                     AccountUserRow(checking: checking)
+                     IOSCloudSavesRow(
+                         checking: checking,
+@@ -200,7 +218,7 @@ private struct LauncherView: View {
                      }
-@@ -159,7 +175,8 @@ private struct LauncherView: View {
-             }
-             Section {
-                 Button("Reset to tested defaults") { m.reset() }
--                    .disabled(!m.changed)
-+                    .disabled(!m.changed).id(LauncherPad.reset)
-+                    .listRowBackground(focused(LauncherPad.reset) ? Color.accentColor.opacity(0.4) : Color(uiColor: .secondarySystemGroupedBackground))
-             } footer: {
-                 Text("Brings back all settings this game was tested with.")
-             }
-@@ -187,6 +204,8 @@ private struct LauncherView: View {
+                 }
+                 Box(inset: false) {
+-                    AdvancedNavRow(changed: advancedChangedCount, open: openAdvanced)
++                    AdvancedNavRow(changed: advancedChangedCount, open: openAdvanced).padHighlight(focused(LauncherPad.advanced)).id(LauncherPad.advanced)
+                 }
+                 Box {
+                     HStack(spacing: 12) {
+@@ -214,6 +232,8 @@ private struct LauncherView: View {
+             .padding(.horizontal, 16).padding(.vertical, 16)
          }
-         .listStyle(.insetGrouped)
-         .contentMargins(.horizontal, 12, for: .scrollContent)
+         .scrollBounceBehavior(.basedOnSize)
 +        .onChange(of: pad.focus) { _, id in if pad.active { withAnimation { proxy.scrollTo(id, anchor: .center) } } }
 +        }
      }
  
-     @ViewBuilder var playButton: some View {
-@@ -243,6 +262,7 @@ private struct LauncherView: View {
-     private func go(_ choice: String?) {
-         asking = nil
-         if let choice { setenv("DM_SAVE_SYNC_CHOICE", choice, 1); fputs("launcher: DM_SAVE_SYNC_CHOICE=\(choice)\n", stderr) }
-+        pad.stop()   // the controllers go back to the game's own input
-         play()
+     private var advancedPage: some View {
+@@ -223,16 +243,20 @@ private struct LauncherView: View {
+                     Label("Back", systemImage: "chevron.left")
+                 }
+                 .accessibilityLabel("Back to game settings")
++                .overlay(Capsule().stroke(.white, lineWidth: 3).padding(-4).opacity(focused(LauncherPad.back) ? 1 : 0).allowsHitTesting(false))
+                 Text("Advanced settings").font(.headline).lineLimit(1)
+                 Spacer(minLength: 8)
+             }
+             .padding(.horizontal, 16).padding(.vertical, 12)
+             .background(Surface.ground)
+             .overlay(alignment: .bottom) { Divider() }
+-            ScrollView {
+-                AdvancedSettingsContent(m: m)
++            ScrollViewReader { proxy in
++                ScrollView {
++                    AdvancedSettingsContent(m: m, focused: focused)
++                }
++                .scrollBounceBehavior(.basedOnSize)
++                .onChange(of: pad.focus) { _, id in if pad.active { withAnimation { proxy.scrollTo(id, anchor: .center) } } }
+             }
+-            .scrollBounceBehavior(.basedOnSize)
+         }
      }
  
+@@ -295,6 +319,7 @@ private struct LauncherView: View {
+     private func go(_ choice: String?) {
+         asking = nil
+         AccountUsers.applyToEnv()
++        pad.stop()   // the controllers go back to the game's own input
+         if let choice { setenv("DM_SAVE_SYNC_CHOICE", choice, 1); fputs("launcher: DM_SAVE_SYNC_CHOICE=\(choice)\n", stderr) }
+         play()
+     }
 diff --git a/dm/ios/Sources/LauncherPad.swift b/dm/ios/Sources/LauncherPad.swift
 new file mode 100644
-index 00000000..c34fe5b8
+index 000000000..da831066b
 --- /dev/null
 +++ b/dm/ios/Sources/LauncherPad.swift
-@@ -0,0 +1,125 @@
-+// A game controller drives the iOS launcher (Launcher.swift) before the game starts: the D-pad or left stick moves a highlight over Play, the settings and Reset, left / right change the
+@@ -0,0 +1,136 @@
++// A game controller drives the iOS launcher (Launcher.swift) before the game starts: the D-pad or left stick moves a highlight over Play, the Basic settings and the Advanced settings row (that page: Back, its settings and Reset), left / right change the
 +// highlighted setting (a choice steps through its options, a range by its step, a toggle flips), the bottom face button (A on an Xbox pad, B on a Switch one) presses Play or Reset, flips
 +// a toggle or steps a choice, and the menu button (+ / Start) plays. The touch screen works as before. The game's own input (DmGamepad.m) takes the controllers over when it starts:
 +// stop() clears the handlers this one set, before the launcher is dismissed, and a handler of this class does nothing once it is stopped.
@@ -100,14 +142,16 @@ index 00000000..c34fe5b8
 +enum PadDir { case up, down, left, right }
 +
 +final class LauncherPad: ObservableObject {
-+    static let play = "play", reset = "reset"   // the ids of the two items that are not settings; a setting's id is its variable name
++    static let play = "play", reset = "reset", advanced = "advanced", back = "back"   // the ids of the items that are not settings; a setting's id is its variable name
 +
 +    @Published private(set) var focus = LauncherPad.play
++    @Published var inAdvanced = false               // the launcher shows its Advanced settings page: the highlight visits that page's rows
 +    @Published private(set) var active = false      // a controller has moved the highlight: it is drawn from then on
 +    @Published private(set) var connected = false   // a controller with an extended profile is attached: the hint under Play is shown
 +
 +    private let model: LauncherModel
 +    var onPlay: () -> Void   // the launcher sets it to its Play, which checks the saves first and then stops this pad (Launcher.go)
++    var onAdvanced: (Bool) -> Void = { _ in }   // opens (true) or leaves (false) the Advanced settings page
 +    private var running = true
 +    private var holding: PadDir?
 +    private var repeater: Timer?
@@ -141,13 +185,20 @@ index 00000000..c34fe5b8
 +        for p in pads { p.valueChangedHandler = { [weak self] pad, _ in self?.read(pad) } }
 +    }
 +
-+    // The items the highlight visits, top to bottom: Play, each setting a controller can change (not one an env file or the launch fixed), Reset while it has something to do
++    // The items the highlight visits, top to bottom. Main page: Play, each Basic setting a controller can change (not one an env file or the launch fixed), the Advanced settings row.
++    // Advanced page: Back, each other setting a controller can change, Reset while it has something to do
 +    var items: [String] {
-+        var ids = [LauncherPad.play]
-+        for s in model.sections { for r in model.rows(in: s) where !model.fixed.contains(r.env) { ids.append(r.env) } }
++        if !inAdvanced {
++            return [LauncherPad.play] + model.settings.filter { $0.basic && model.visible($0) && !model.fixed.contains($0.env) }.map(\.env) + [LauncherPad.advanced]
++        }
++        var ids = [LauncherPad.back]
++        for s in model.sections(basic: false) { for r in model.rows(in: s, basic: false) where !model.fixed.contains(r.env) { ids.append(r.env) } }
 +        if model.changed { ids.append(LauncherPad.reset) }
 +        return ids
 +    }
++
++    // The launcher went to the other page (a touch on its row or Back): the highlight starts at the page's top item
++    func pageChanged() { focus = inAdvanced ? LauncherPad.back : LauncherPad.advanced }
 +
 +    private func read(_ g: GCExtendedGamepad) {
 +        guard running else { return }
@@ -176,7 +227,7 @@ index 00000000..c34fe5b8
 +    func press(_ d: PadDir) {
 +        active = true
 +        let ids = items
-+        guard let i = ids.firstIndex(of: focus) else { focus = LauncherPad.play; return }   // the highlighted row went away (a sub-setting)
++        guard let i = ids.firstIndex(of: focus) else { focus = ids[0]; return }   // the highlighted row went away (a sub-setting)
 +        switch d {
 +        case .up: focus = ids[max(i - 1, 0)]
 +        case .down: focus = ids[min(i + 1, ids.count - 1)]
@@ -190,7 +241,9 @@ index 00000000..c34fe5b8
 +        active = true
 +        switch focus {
 +        case LauncherPad.play: launch()
-+        case LauncherPad.reset: model.reset(); if !items.contains(focus) { focus = LauncherPad.play }
++        case LauncherPad.advanced: inAdvanced = true; onAdvanced(true); focus = LauncherPad.back
++        case LauncherPad.back: inAdvanced = false; onAdvanced(false); focus = LauncherPad.advanced
++        case LauncherPad.reset: model.reset(); if !items.contains(focus) { focus = LauncherPad.back }
 +        default: if let s = model.settings.first(where: { $0.env == focus }), s.kind != "range" { change(1) }
 +        }
 +    }
@@ -214,12 +267,55 @@ index 00000000..c34fe5b8
 +        objectWillChange.send()
 +    }
 +}
+diff --git a/dm/ios/Sources/LauncherRow.swift b/dm/ios/Sources/LauncherRow.swift
+index ee86330ad..e3a11b91a 100644
+--- a/dm/ios/Sources/LauncherRow.swift
++++ b/dm/ios/Sources/LauncherRow.swift
+@@ -680,6 +680,13 @@ struct SlidingChoice: View {
+     }
+ }
+ 
++extension View {
++    /// A controller's highlight over a row (LauncherPad.swift): drawn only while the row is the one it is on
++    func padHighlight(_ on: Bool) -> some View {
++        overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white, lineWidth: 3).opacity(on ? 1 : 0).allowsHitTesting(false))
++    }
++}
++
+ /// The navigation row on the main page that pushes into the secondary Advanced settings list.
+ struct AdvancedNavRow: View {
+     let changed: Int
+@@ -904,6 +911,7 @@ enum EnvFiles {
+ /// active Env file overrides, and Reset to Tested Defaults.
+ struct AdvancedSettingsContent: View {
+     @ObservedObject var m: LauncherModel
++    var focused: (String) -> Bool = { _ in false }   // the iOS launcher's controller highlight (LauncherPad.swift); the Mac window has none
+ 
+     var body: some View {
+         let sections = m.sections(basic: false).filter { !m.rows(in: $0, basic: false).isEmpty }
+@@ -915,7 +923,7 @@ struct AdvancedSettingsContent: View {
+                 let rows = m.rows(in: section, basic: false)
+                 Text(section).font(.headline).padding(.leading, 10).padding(.top, i == 0 ? 4 : 24).padding(.bottom, 8)
+                 Box {
+-                    ForEach(rows) { SettingLine($0, m).equatable() }
++                    ForEach(rows) { SettingLine($0, m).equatable().padHighlight(focused($0.env)).id($0.env) }
+                     if peersInControls && section == "Controls" { LanPeersRow(m: m) }
+                 }
+             }
+@@ -962,6 +970,7 @@ struct AdvancedSettingsContent: View {
+                 .buttonStyle(.bordered)
+                 #endif
+                 .disabled(!m.changed)
++                .padHighlight(focused("reset")).id("reset")   // LauncherPad.reset (the Mac window does not compile that file)
+                 .frame(maxWidth: .infinity).padding(.top, 20)
+         }
+         .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 20)
 diff --git a/dm/ios/tests/launcher_pad_check.swift b/dm/ios/tests/launcher_pad_check.swift
 new file mode 100644
-index 00000000..e6aab9c0
+index 000000000..3921602ef
 --- /dev/null
 +++ b/dm/ios/tests/launcher_pad_check.swift
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,50 @@
 +// The launcher's controller navigation (LauncherPad.swift), run by test_launcher_pad.py on macOS: the highlight visits Play, the settings a player can change and Reset; left / right and the
 +// face button change a choice, a range or a toggle as the screen's own controls do; a row that went away or an env file's value is skipped; Play and the menu button start the game once.
 +import Foundation
@@ -230,8 +326,8 @@ index 00000000..e6aab9c0
 +        let suite = "nxnative.launcher-pad-test." + UUID().uuidString
 +        let json = """
 +        {"settings":[
-+         {"env":"A_FPS","kind":"choice","label":"fps","note":"","default":"30","section":"Game","options":[["30","30"],["60","60"]]},
-+         {"env":"B_SCALE","kind":"range","label":"scale","note":"","default":"1.0","section":"Game","min":0.5,"max":1.0,"step":0.05},
++         {"env":"A_FPS","kind":"choice","label":"fps","note":"","default":"30","section":"Game","level":"basic","options":[["30","30"],["60","60"]]},
++         {"env":"B_SCALE","kind":"range","label":"scale","note":"","default":"1.0","section":"Game","level":"basic","min":0.5,"max":1.0,"step":0.05},
 +         {"env":"C_TOG","kind":"toggle","label":"t","note":"","default":"1","section":"Controls"},
 +         {"env":"D_SUB","kind":"range","label":"sub","note":"","default":"1.0","section":"Controls","needs":"C_TOG=1","min":0,"max":3,"step":0.1},
 +         {"env":"E_FIXED","kind":"toggle","label":"f","note":"","default":"0","section":"Controls"}
@@ -240,29 +336,31 @@ index 00000000..e6aab9c0
 +        let file = try! JSONDecoder().decode(SettingsFile.self, from: json.data(using: .utf8)!)
 +        setenv("DM_ENV_FILE_KEYS", "E_FIXED", 1); setenv("E_FIXED", "0", 1)
 +        let m = LauncherModel(file.settings, defaults: UserDefaults(suiteName: suite)!)
-+        var played = 0
++        var played = 0, pages: [Bool] = []
 +        let pad = LauncherPad(model: m) { played += 1 }
-+        check(pad.items == ["play","A_FPS","B_SCALE","C_TOG","D_SUB"], "items: play, settings, fixed one skipped, no Reset yet: \(pad.items)")
++        pad.onAdvanced = { pages.append($0) }
++        check(pad.items == ["play","A_FPS","B_SCALE","advanced"], "main page: play, the Basic settings, the Advanced row: \(pad.items)")
 +        pad.press(.up); check(pad.focus == "play" && pad.active, "up at the top stays on Play")
 +        pad.press(.down); pad.press(.down); check(pad.focus == "B_SCALE", "down twice reaches the range")
 +        pad.press(.left); check(m.values["B_SCALE"] == "0.95", "left lowers the range by its step: \(m.values["B_SCALE"] ?? "")")
 +        for _ in 0..<20 { pad.press(.left) }; check(m.values["B_SCALE"] == "0.50", "the range stops at its minimum")
-+        check(pad.items.last == "reset", "Reset appears once something changed")
++        check(!pad.items.contains("reset"), "Reset is on the Advanced page only")
 +        pad.press(.up); check(pad.focus == "A_FPS", "up to the choice")
 +        pad.press(.right); check(m.values["A_FPS"] == "60", "right steps the choice")
 +        pad.press(.right); check(m.values["A_FPS"] == "30", "and wraps")
 +        pad.confirm(); check(m.values["A_FPS"] == "60", "A steps a choice")
-+        pad.press(.down); pad.press(.down); check(pad.focus == "C_TOG", "to the toggle")
-+        pad.confirm(); check(m.values["C_TOG"] == "0", "A flips a toggle")
++        pad.press(.down); pad.press(.down); check(pad.focus == "advanced", "to the Advanced row: \(pad.focus)")
++        pad.confirm(); check(pad.inAdvanced && pages == [true] && pad.focus == "back", "A opens the Advanced page with Back highlighted")
++        check(pad.items == ["back","C_TOG","D_SUB","reset"], "advanced page: back, its settings (fixed one skipped), Reset once something changed: \(pad.items)")
++        pad.press(.down); pad.confirm(); check(m.values["C_TOG"] == "0", "A flips a toggle")
 +        check(!pad.items.contains("D_SUB"), "the sub-setting is hidden while its toggle is off")
 +        pad.press(.down); check(pad.focus == "reset", "next is Reset: \(pad.focus)")
-+        pad.confirm(); check(m.values["A_FPS"] == "30" && m.values["B_SCALE"] == "1.0" || m.values["B_SCALE"] == "1.00", "A on Reset restores the defaults")
-+        check(pad.focus == "play", "with nothing left to reset the highlight returns to Play: \(pad.focus)")
-+        pad.press(.down); pad.press(.down); pad.press(.down)
-+        pad.press(.down); pad.press(.down); pad.press(.down)
-+        check(pad.focus == "D_SUB", "bottom of the list is the last setting: \(pad.focus)")
-+        m.values["C_TOG"] = "0"; pad.press(.down); check(pad.focus == "play", "a highlighted row that disappeared falls back to Play")
-+        pad.confirm(); check(played == 1, "A on Play plays once")
++        pad.confirm(); check(m.values["A_FPS"] == "30" && m.values["C_TOG"] == "1", "A on Reset restores the defaults")
++        check(pad.focus == "back", "with nothing left to reset the highlight returns to Back: \(pad.focus)")
++        pad.press(.down); pad.press(.down); check(pad.focus == "D_SUB", "bottom of the list is the last setting: \(pad.focus)")
++        m.values["C_TOG"] = "0"; pad.press(.down); check(pad.focus == "back", "a highlighted row that disappeared falls back to the page's top")
++        pad.confirm(); check(!pad.inAdvanced && pages == [true, false] && pad.focus == "advanced", "A on Back returns to the main page")
++        pad.press(.up); pad.press(.up); pad.press(.up); pad.confirm(); check(played == 1, "A on Play plays once")
 +        pad.launch(); check(played == 2, "launch() plays")
 +        print("launcher pad: \(fails) failed")
 +        exit(fails == 0 ? 0 : 1)
@@ -270,7 +368,7 @@ index 00000000..e6aab9c0
 +}
 diff --git a/dm/ios/tests/test_launcher_pad.py b/dm/ios/tests/test_launcher_pad.py
 new file mode 100644
-index 00000000..615b291a
+index 000000000..615b291a7
 --- /dev/null
 +++ b/dm/ios/tests/test_launcher_pad.py
 @@ -0,0 +1,27 @@
@@ -302,14 +400,14 @@ index 00000000..615b291a
 +if __name__ == '__main__':
 +    unittest.main()
 diff --git a/docs/playing.md b/docs/playing.md
-index 8ac1cfb4..55d8176d 100644
+index b22d6733b..8a7b75184 100644
 --- a/docs/playing.md
 +++ b/docs/playing.md
-@@ -14,6 +14,8 @@ In 3D, the right stick (the camera in most games) is not drawn: swipe on the rig
+@@ -16,6 +16,8 @@ In 3D, the right stick (the camera in most games) is not drawn: swipe on the rig
  
- A connected game controller hides the touch controls, all but the gear, and keeps every button.
+ A connected game controller hides the touch controls. The gear follows the [Menu button](settings.md#menu-button) setting.
  
-+On the iPhone and iPad a connected controller also drives the settings screen before the game starts: the D-pad or left stick moves a highlight over **Play**, the settings and **Reset to tested defaults**, left and right change the highlighted setting (a choice steps through its options, a slider moves by its step, a switch flips), the bottom face button (A on an Xbox controller, B on a Switch one) presses Play or Reset, flips a switch or steps a choice, and the menu button (+ or Start) plays. The touch screen works as before, and the controller goes back to the game as soon as it starts.
++On the iPhone and iPad a connected controller also drives the settings screen before the game starts: the D-pad or left stick moves a highlight over **Play**, the settings and the **Advanced settings** row (its page has **Back**, its settings and **Reset to Tested Defaults**), left and right change the highlighted setting (a choice steps through its options, a slider moves by its step, a switch flips), the bottom face button (A on an Xbox controller, B on a Switch one) presses Play, Back or Reset, opens Advanced settings, flips a switch or steps a choice, and the menu button (+ or Start) plays. The touch screen works as before, and the controller goes back to the game as soon as it starts.
 +
  In portrait (an iPad, an iPhone Duo's inner screen) the picture sits above the controls; so it does on a Duo half folded, the picture on the upper half. An iPad game also runs in a window of any size (Stage Manager).
  
