@@ -268,10 +268,10 @@ index 000000000..da831066b
 +    }
 +}
 diff --git a/dm/ios/Sources/LauncherRow.swift b/dm/ios/Sources/LauncherRow.swift
-index ee86330ad..e3a11b91a 100644
+index fd776b5c1..c85243641 100644
 --- a/dm/ios/Sources/LauncherRow.swift
 +++ b/dm/ios/Sources/LauncherRow.swift
-@@ -680,6 +680,13 @@ struct SlidingChoice: View {
+@@ -683,6 +683,13 @@ struct SlidingChoice: View {
      }
  }
  
@@ -285,7 +285,7 @@ index ee86330ad..e3a11b91a 100644
  /// The navigation row on the main page that pushes into the secondary Advanced settings list.
  struct AdvancedNavRow: View {
      let changed: Int
-@@ -904,6 +911,7 @@ enum EnvFiles {
+@@ -907,6 +914,7 @@ enum EnvFiles {
  /// active Env file overrides, and Reset to Tested Defaults.
  struct AdvancedSettingsContent: View {
      @ObservedObject var m: LauncherModel
@@ -293,7 +293,7 @@ index ee86330ad..e3a11b91a 100644
  
      var body: some View {
          let sections = m.sections(basic: false).filter { !m.rows(in: $0, basic: false).isEmpty }
-@@ -915,7 +923,7 @@ struct AdvancedSettingsContent: View {
+@@ -918,7 +926,7 @@ struct AdvancedSettingsContent: View {
                  let rows = m.rows(in: section, basic: false)
                  Text(section).font(.headline).padding(.leading, 10).padding(.top, i == 0 ? 4 : 24).padding(.bottom, 8)
                  Box {
@@ -302,7 +302,7 @@ index ee86330ad..e3a11b91a 100644
                      if peersInControls && section == "Controls" { LanPeersRow(m: m) }
                  }
              }
-@@ -962,6 +970,7 @@ struct AdvancedSettingsContent: View {
+@@ -965,6 +973,7 @@ struct AdvancedSettingsContent: View {
                  .buttonStyle(.bordered)
                  #endif
                  .disabled(!m.changed)
@@ -400,10 +400,10 @@ index 000000000..615b291a7
 +if __name__ == '__main__':
 +    unittest.main()
 diff --git a/docs/playing.md b/docs/playing.md
-index b22d6733b..8a7b75184 100644
+index 612637b7f..e9cad2459 100644
 --- a/docs/playing.md
 +++ b/docs/playing.md
-@@ -16,6 +16,8 @@ In 3D, the right stick (the camera in most games) is not drawn: swipe on the rig
+@@ -16,6 +16,8 @@ The right stick (the camera in most games) is not drawn: swipe on the right thir
  
  A connected game controller hides the touch controls. The gear follows the [Menu button](settings.md#menu-button) setting.
  
