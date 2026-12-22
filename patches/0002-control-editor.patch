@@ -16,10 +16,10 @@ index 821436792..fbf1a318f 100644
  DM_RUMBLE	toggle	-	1	always	Controls	Game rumble		level=basic
  DM_RUMBLE_GAIN	range	0:16:0.5	1.0	always	Controls	Rumble strength		needs=DM_RUMBLE=1
 diff --git a/dm/ios/Sources/DmGameMenu.h b/dm/ios/Sources/DmGameMenu.h
-index 7dd94146f..19fbd2567 100644
+index 66ee23566..009c7adfa 100644
 --- a/dm/ios/Sources/DmGameMenu.h
 +++ b/dm/ios/Sources/DmGameMenu.h
-@@ -22,6 +22,7 @@ int dm_pad_opacity(void);   // 25, 50, 75 or 100 (percent)
+@@ -23,6 +23,7 @@ int dm_pad_opacity(void);   // 25, 50, 75 or 100 (percent)
  void dm_pad_opacity_set(int pct);
  bool dm_pad_custom_changed(void);   // any touch customization differs from default
  void dm_pad_custom_reset(void);   // restores all touch customizations to defaults
@@ -805,10 +805,10 @@ index 0855e0170..d91cafbc3 100644
      dispatch_async(dispatch_get_main_queue(), ^{
          for (GCController *c in GCController.controllers) dm_motion_rearm(c);
 diff --git a/dm/ios/Sources/GameMenu.swift b/dm/ios/Sources/GameMenu.swift
-index b15849e39..5b1168a35 100644
+index 02f4d93ec..97f5fee3c 100644
 --- a/dm/ios/Sources/GameMenu.swift
 +++ b/dm/ios/Sources/GameMenu.swift
-@@ -92,7 +92,9 @@ private func touchControlsMenu() -> UIMenu {
+@@ -96,7 +96,9 @@ private func touchControlsMenu() -> UIMenu {
          let on = dm_pad_control_shown(id)
          return UIAction(title: title, state: on ? .on : .off) { _ in dm_pad_control_set(id, !on) }
      }
@@ -844,7 +844,7 @@ index b005614f8..1f42c6187 100644
      private var clearPadPrefsOnApply = false
  
 diff --git a/dm/ios/tests/duo/Tests/DuoHarnessTests.m b/dm/ios/tests/duo/Tests/DuoHarnessTests.m
-index 6ccb2c226..d6039f931 100644
+index fdaf818a3..e5b48d148 100644
 --- a/dm/ios/tests/duo/Tests/DuoHarnessTests.m
 +++ b/dm/ios/tests/duo/Tests/DuoHarnessTests.m
 @@ -304,6 +304,8 @@ - (void)setUp {
@@ -918,10 +918,10 @@ index 025c25905..895ddce8f 100644
          self.assertEqual((menu['section'], menu['kind'], menu['default']), ('Controls', 'choice', 'dim'))
          self.assertEqual(menu['options'], [['dim', 'Dimmed'], ['fade', 'Auto-hide'], ['off', 'Off']])
 diff --git a/docs/env_switches.tsv b/docs/env_switches.tsv
-index 6893634f0..a27034122 100644
+index 3d116a734..0edf4d358 100644
 --- a/docs/env_switches.tsv
 +++ b/docs/env_switches.tsv
-@@ -323,6 +323,7 @@ DM_OODLE_SERVE	switch	`=1`: the host answers decode requests on stdin / stdout w
+@@ -325,6 +325,7 @@ DM_OODLE_SERVE	switch	`=1`: the host answers decode requests on stdin / stdout w
  DM_OPEN_USERS	switch	Hexadecimal bitmask of open local users emitted by `oe::ExecuteProgram` from `account::PushOpenUsers` for the next program; `account::PopOpenUsers` consumes it once and opens fresh sessions; relaunch, unpushed hops and missing-program fallback drop it
  DM_OPMODE	player	The operation mode the game sees: `0` handheld, `1` console (default: the profile's `op_mode`, console unless set); read once at startup
  DM_PAD_BACKGROUND	player	`1` keeps Mac controllers active and keeps guest focus (`InFocus`, unless `DM_FOCUS_KEEP=0`) when the game window loses key focus (`GCController.shouldMonitorBackgroundEvents = YES`, all controller backends stay routed while keyboard and mouse still release; minimizing or opening an in-app modal dialog still releases controllers); off by default. Mac launcher setting
@@ -930,7 +930,7 @@ index 6893634f0..a27034122 100644
  DM_PAD_LETTERS	player	`1`: the face buttons of a pad with an Xbox pad's letters (A bottom, B right, X left, Y top) press the game's button of the letter they show, instead of the one at their place on a Switch controller (right A, bottom B, top X, left Y, the default): GameController's pads other than Nintendo's (`pad_apple.h`, Mac and iOS), raw HID pads in the default and Xbox 360 maps (`pad_hid.h`; `DM_HID_MAP` still replaces entries), the Steam Controller (`pad_steam.h`), and wired USB Xbox One / Xbox 360 pads (`pad_gip.h`, `pad_xusb.h`); the settings window's Buttons by letter (`dm_input.h`)
  DM_PAD_MAP	player	Mac and iOS controllers: `<name>=<name>,…` remaps the 16 standard controller buttons (or `none`) after default mapping across all full-controller paths, and accepts Switch 2 `GL` / `GR` back buttons as source-only names (unassigned by default; Pro Controller 2 and Joy-Con 2 charging grip, including separate Joy-Con device states), e.g. `A=B,B=A,GL=ZL,GR=ZR` (`input_map.h`); a Mac app also reads it as the saved choice `launcher.DM_PAD_MAP` when the host accepts the whole value
 diff --git a/docs/playing.md b/docs/playing.md
-index bd928a0c8..612637b7f 100644
+index e0689f1cb..b6e926d5f 100644
 --- a/docs/playing.md
 +++ b/docs/playing.md
 @@ -8,7 +8,7 @@ How to build and install a game: [README](../README.md#how-to-play).
@@ -943,10 +943,10 @@ index bd928a0c8..612637b7f 100644
  At the top of the same menu, **Take Screenshot** saves the next presented frame at the game's cropped picture resolution — without the touch controls, menu or FPS counter, and correctly tone-mapped when HDR output is on — directly to your Photos library (first use asks for add-only permission). A connected controller's **Capture** (**Share** on an Xbox or PlayStation controller) button takes one too, including Switch 2 controllers over Bluetooth; a short flash and a "Screenshot saved to Photos" note confirm it. If Photos permission is denied or unavailable, the PNG is saved in `Documents/album/` in the Files app instead (overridable with `DM_ALBUM_DIR`).
  
 diff --git a/docs/settings.md b/docs/settings.md
-index 52114b7f4..e0bc434fe 100644
+index b33f8541d..0bbab5cfa 100644
 --- a/docs/settings.md
 +++ b/docs/settings.md
-@@ -352,7 +352,7 @@ Each time the game starts, with or without cloud saves, the save it starts from
+@@ -353,7 +353,7 @@ Each time the game starts, with or without cloud saves, the save it starts from
  
  On the iPhone and iPad the gear starts at the top centre of the touch controls. Tap it to open the menu or drag it within the safe area; dropping it near the top centre snaps it back to the default slot, and dropping it where it would overlap a touch control returns it to its previous position. The app remembers the position per game and temporarily uses the top centre if that spot would overlap a control in the current layout. [Menu button](#menu-button) controls its visibility, including when a controller is connected.
  

@@ -400,10 +400,10 @@ index 000000000..615b291a7
 +if __name__ == '__main__':
 +    unittest.main()
 diff --git a/docs/playing.md b/docs/playing.md
-index 612637b7f..e9cad2459 100644
+index b6e926d5f..3b1d5b337 100644
 --- a/docs/playing.md
 +++ b/docs/playing.md
-@@ -16,6 +16,8 @@ The right stick (the camera in most games) is not drawn: swipe on the right thir
+@@ -18,6 +18,8 @@ The right stick (the camera in most games) is not drawn: swipe on the right thir
  
  A connected game controller hides the touch controls. The gear follows the [Menu button](settings.md#menu-button) setting.
  

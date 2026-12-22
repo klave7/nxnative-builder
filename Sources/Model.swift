@@ -8,7 +8,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 let repoURL = "https://github.com/seedds/nxnative"
-let pipPackages = ["lz4", "capstone", "fonttools", "zbic", "backports.zstd", "nsz"]
+let pipPackages = ["lz4", "capstone~=5.0", "fonttools", "zbic", "backports.zstd", "nsz"]
 let formulae: [(id: String, label: String, tool: String, why: String)] = [
     ("python@3.12", "Python 3.12", "python3.12", "runs the build script (its modules go into the app's own environment)"),
     ("xcodegen", "XcodeGen", "xcodegen", "makes the Xcode project the IPA is built from"),
